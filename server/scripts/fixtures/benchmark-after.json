@@ -1,0 +1,57 @@
+{
+  "label": "after",
+  "timestamp": "2026-12-08T14:53:36.331Z",
+  "model": "qwen2.5:1.5b",
+  "extraction": {
+    "timeMs": 30,
+    "rssDeltaMb": 1.1,
+    "peakRssMb": 100.3,
+    "charCount": 4617,
+    "pageCount": 6,
+    "factsPreserved": "12/12",
+    "factsPct": 100,
+    "pageMetadataPreserved": true,
+    "tableStructured": true,
+    "hyphenRepaired": true,
+    "headerNoiseRemaining": 0,
+    "footerNoiseRemaining": 0,
+    "chunksCount": 6,
+    "ocrPagesUsed": 0
+  },
+  "scannedPdfOcr": {
+    "success": true,
+    "timeMs": 778,
+    "acidTermsFound": "4/4",
+    "error": null
+  },
+  "lessonGeneration": {
+    "validJson": true,
+    "timeMs": 94949,
+    "sectionsCount": 6,
+    "slidesCount": 6,
+    "topicsCoveredOf6": "6/6",
+    "sectionsWithPageRefs": "6/6",
+    "groundingScorePct": 90.2,
+    "error": null
+  },
+  "quizGeneration": {
+    "validJson": true,
+    "timeMs": 94223,
+    "questionsGenerated": 6,
+    "duplicatePairs": 0,
+    "groundedAnswers": "6/6",
+    "groundedAnswerPct": 100,
+    "questionsWithPageRefs": "6/6",
+    "avgGroundingScorePct": 69.1,
+    "typesPresent": [
+      "multiple_choice",
+      "identification",
+      "true_false"
+    ],
+    "error": null
+  },
+  "resources": {
+    "nodeRssMb": 100.3,
+    "ollamaLoadedRamMb": 1075
+  }
+}

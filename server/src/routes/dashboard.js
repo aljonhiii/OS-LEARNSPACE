@@ -268,6 +268,23 @@ router.get('/summary', authenticateToken, async (req, res) => {
         Math.max(1, courses.length)
       );
 
+      const totalLessonsAll = courses.reduce((acc, c) => acc + Number(c.total_lessons || 0), 0);
+      const completedLessonsAll = courses.reduce((acc, c) => acc + Number(c.completed_lessons || 0), 0);
+      const overallProgress = totalLessonsAll > 0 ? Math.round((completedLessonsAll / totalLessonsAll) * 100) : 0;
+
+      // Next incomplete published lesson for "Continue Learning"
+      const [nextLessonRows] = await pool.query(`
+        SELECT l.id, l.title, l.estimated_minutes, m.title as module_title, c.title as course_title, c.course_code
+        FROM enrollments e
+        JOIN courses c ON e.course_id = c.id
+        JOIN modules m ON c.id = m.course_id
+        JOIN lessons l ON m.id = l.module_id AND l.status = 'published'
+        LEFT JOIN lesson_progress lp ON l.id = lp.lesson_id AND lp.student_id = e.student_id AND lp.status = 'completed'
+        WHERE e.student_id = ? AND e.status = 'active' AND lp.lesson_id IS NULL
+        ORDER BY c.id ASC, m.position ASC, l.position ASC
+        LIMIT 1
+      `, [userId]);
+
       return res.json({
         role: 'student',
         profile: userRows[0],
@@ -275,11 +292,13 @@ router.get('/summary', authenticateToken, async (req, res) => {
         courses,
         upcomingAssignments,
         upcomingQuizzes,
-        overallProgress: 82,
+        nextLesson: nextLessonRows[0] || null,
+        overallProgress,
         activityChart: studentActivityChart,
         stats: {
           enrolledCourses: courses.length,
-          completedLessons: courses.reduce((acc, c) => acc + (c.completed_lessons || 0), 0),
+          totalLessons: totalLessonsAll,
+          completedLessons: completedLessonsAll,
           pendingAssignments: upcomingAssignments.filter(a => !a.submission_status).length,
           achievementsCount: achievements.length
         }

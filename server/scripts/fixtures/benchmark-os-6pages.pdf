@@ -1,0 +1,161 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R 14 0 R 16 0 R] /Count 6 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 1391 >>
+stream
+BT /F1 8 Tf 50 760 Td (CS301 Operating Systems - Comprehensive Lecture Packet) Tj ET
+BT /F2 16 Tf 50 715 Td (1. Operating System Architecture and Process Management) Tj ET
+BT /F2 12 Tf 50 690 Td (1.1 Process Control Block and Lifecycle) Tj ET
+BT /F1 10 Tf 50 670 Td (An operating system manages hardware resources and isolates concurrent user programs.) Tj ET
+BT /F1 10 Tf 50 654 Td (Every active process is tracked by a Process Control Block \(PCB\) storing process ID,) Tj ET
+BT /F1 10 Tf 50 638 Td (CPU registers, program counter, memory page table pointer, and open file descriptors.) Tj ET
+BT /F1 10 Tf 50 622 Td (Processes transition across five canonical states: New, Ready, Running, Waiting, and) Tj ET
+BT /F1 10 Tf 50 606 Td (Terminated. A context switch saves the running PCB state and restores the next PCB.) Tj ET
+BT /F2 12 Tf 50 584 Td (1.2 Threads and Concurrency) Tj ET
+BT /F1 10 Tf 50 564 Td (Threads within the same process share code, heap memory, and open files, while each) Tj ET
+BT /F1 10 Tf 50 548 Td (thread maintains its own private stack and register set. Lightweight thread context-) Tj ET
+BT /F1 10 Tf 50 532 Td (switching avoids flushing the virtual address translation lookaside buffer \(TLB\).) Tj ET
+BT /F1 10 Tf 50 510 Td (Kernel-level threads are scheduled directly by the OS kernel across multiple CPU cores.) Tj ET
+BT /F1 8 Tf 270 28 Td (Page 1 of 6) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 9 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
+endobj
+9 0 obj
+<< /Length 1449 >>
+stream
+BT /F1 8 Tf 50 760 Td (CS301 Operating Systems - Comprehensive Lecture Packet) Tj ET
+BT /F2 16 Tf 50 715 Td (2. CPU Scheduling Algorithms and Comparison) Tj ET
+BT /F1 10 Tf 50 690 Td (The CPU scheduler selects a ready process to execute whenever the processor becomes idle.) Tj ET
+BT /F1 10 Tf 50 674 Td (Key evaluation metrics include CPU utilization, throughput, turnaround time, waiting time,) Tj ET
+BT /F1 10 Tf 50 658 Td (and response time. Turnaround time equals completion time minus arrival time.) Tj ET
+BT /F2 11 Tf 50 632 Td (Table 1: Comparison of Core CPU Scheduling Policies) Tj ET
+BT /F3 9 Tf 50 610 Td (Algorithm         Preemptive   Main Strength                 Primary Limitation) Tj ET
+BT /F3 9 Tf 50 594 Td (FCFS              No           Simple FIFO queue             Convoy effect on short jobs) Tj ET
+BT /F3 9 Tf 50 578 Td (SJF               No           Minimal average wait time     Starvation of long bursts) Tj ET
+BT /F3 9 Tf 50 562 Td (Round Robin       Yes          Fair interactive response     High switch cost if q tiny) Tj ET
+BT /F3 9 Tf 50 546 Td (MLFQ              Yes          Adapts to burst behavior      Complex aging parameters) Tj ET
+BT /F1 10 Tf 50 518 Td (In Round Robin scheduling, selecting a time quantum q between 10 ms and 100 ms keeps) Tj ET
+BT /F1 10 Tf 50 502 Td (context-switching overhead under 10 percent while guaranteeing bounded response time.) Tj ET
+BT /F1 8 Tf 270 28 Td (Page 2 of 6) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 11 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
+endobj
+11 0 obj
+<< /Length 1263 >>
+stream
+BT /F1 8 Tf 50 760 Td (CS301 Operating Systems - Comprehensive Lecture Packet) Tj ET
+BT /F2 16 Tf 50 715 Td (3. Synchronization and Deadlock Prevention) Tj ET
+BT /F2 12 Tf 50 690 Td (3.1 Critical Sections and Semaphores) Tj ET
+BT /F1 10 Tf 50 670 Td (A race condition arises when multiple threads read and write shared state concurrently) Tj ET
+BT /F1 10 Tf 50 654 Td (without synchronization. A valid critical-section protocol must guarantee three properties:) Tj ET
+BT /F1 10 Tf 50 638 Td (mutual exclusion, progress, and bounded waiting. Binary mutex locks protect single) Tj ET
+BT /F1 10 Tf 50 622 Td (resources, whereas counting semaphores coordinate pools of N identical resource slots.) Tj ET
+BT /F2 12 Tf 50 596 Td (3.2 Coffman Deadlock Conditions and Banker Algorithm) Tj ET
+BT /F1 10 Tf 50 576 Td (Deadlock can occur only when all four Coffman conditions hold simultaneously:) Tj ET
+BT /F1 10 Tf 50 560 Td (1\) Mutual Exclusion, 2\) Hold and Wait, 3\) No Preemption, and 4\) Circular Wait.) Tj ET
+BT /F1 10 Tf 50 544 Td (Dijkstra introduced the Banker Algorithm for deadlock avoidance by checking whether) Tj ET
+BT /F1 10 Tf 50 528 Td (every resource grant leaves the system in a safe execution sequence.) Tj ET
+BT /F1 8 Tf 270 28 Td (Page 3 of 6) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 13 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
+endobj
+13 0 obj
+<< /Length 1285 >>
+stream
+BT /F1 8 Tf 50 760 Td (CS301 Operating Systems - Comprehensive Lecture Packet) Tj ET
+BT /F2 16 Tf 50 715 Td (4. Virtual Memory, Paging, and Page Replacement) Tj ET
+BT /F2 12 Tf 50 690 Td (4.1 Demand Paging and Page Faults) Tj ET
+BT /F1 10 Tf 50 670 Td (Virtual memory decouples logical process addresses from physical RAM frames using page) Tj ET
+BT /F1 10 Tf 50 654 Td (tables managed by the Memory Management Unit \(MMU\). When a process accesses an unmapped) Tj ET
+BT /F1 10 Tf 50 638 Td (page, the hardware raises a page fault trap so the OS loads the missing page from disk.) Tj ET
+BT /F1 10 Tf 50 622 Td (Standard page size on x86-64 systems is 4 KiB \(4096 bytes\) using a 4-level page table.) Tj ET
+BT /F2 12 Tf 50 596 Td (4.2 Page Replacement and Thrashing) Tj ET
+BT /F1 10 Tf 50 576 Td (Belady Anomaly occurs in FIFO page replacement when allocating more physical frames) Tj ET
+BT /F1 10 Tf 50 560 Td (paradoxically increases page faults. Least Recently Used \(LRU\) avoids Belady Anomaly) Tj ET
+BT /F1 10 Tf 50 544 Td (because it satisfies the stack inclusion property. Thrashing occurs when a process spends) Tj ET
+BT /F1 10 Tf 50 528 Td (more time paging than executing because its working set exceeds available RAM frames.) Tj ET
+BT /F1 8 Tf 270 28 Td (Page 4 of 6) Tj ET
+endstream
+endobj
+14 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 15 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
+endobj
+15 0 obj
+<< /Length 1024 >>
+stream
+BT /F1 8 Tf 50 760 Td (CS301 Operating Systems - Comprehensive Lecture Packet) Tj ET
+BT /F2 16 Tf 50 715 Td (5. File Systems and Storage Journaling) Tj ET
+BT /F1 10 Tf 50 690 Td (Unix-style file systems such as ext4 store file metadata in fixed-size structures called) Tj ET
+BT /F1 10 Tf 50 674 Td (inodes. Each inode records ownership, permissions, timestamps, file size, and pointers) Tj ET
+BT /F1 10 Tf 50 658 Td (to direct, indirect, and double-indirect data blocks, while directory entries map names) Tj ET
+BT /F1 10 Tf 50 642 Td (to inode numbers. Write-ahead journaling \(WAL\) records metadata transactions in a log) Tj ET
+BT /F1 10 Tf 50 626 Td (before updating on-disk structures so crash recovery completes in seconds without fsck.) Tj ET
+BT /F1 10 Tf 50 604 Td (RAID-0 stripes blocks for speed with zero fault tolerance; RAID-1 mirrors disks; RAID-5) Tj ET
+BT /F1 10 Tf 50 588 Td (distributes single-disk parity across at least three drives for balanced capacity.) Tj ET
+BT /F1 8 Tf 270 28 Td (Page 5 of 6) Tj ET
+endstream
+endobj
+16 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 17 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>
+endobj
+17 0 obj
+<< /Length 786 >>
+stream
+BT /F1 8 Tf 50 760 Td (CS301 Operating Systems - Comprehensive Lecture Packet) Tj ET
+BT /F2 16 Tf 50 715 Td (6. I/O Subsystems, DMA, and Interrupt Handling) Tj ET
+BT /F1 10 Tf 50 690 Td (Devices communicate with the CPU via polling, hardware interrupts, or Direct Memory) Tj ET
+BT /F1 10 Tf 50 674 Td (Access \(DMA\). DMA offloads bulk block transfers directly between device controllers and) Tj ET
+BT /F1 10 Tf 50 658 Td (main memory, raising a single completion interrupt rather than interrupting per byte.) Tj ET
+BT /F1 10 Tf 50 642 Td (Linux splits interrupt processing into fast non-blocking top-half handlers and deferred) Tj ET
+BT /F1 10 Tf 50 626 Td (bottom-half workqueues so high-priority hardware interrupts are never starved.) Tj ET
+BT /F1 8 Tf 270 28 Td (Page 6 of 6) Tj ET
+endstream
+endobj
+xref
+0 18
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000149 00000 n 
+0000000219 00000 n 
+0000000294 00000 n 
+0000000362 00000 n 
+0000000508 00000 n 
+0000001951 00000 n 
+0000002097 00000 n 
+0000003598 00000 n 
+0000003746 00000 n 
+0000005062 00000 n 
+0000005210 00000 n 
+0000006548 00000 n 
+0000006696 00000 n 
+0000007773 00000 n 
+0000007921 00000 n 
+trailer
+<< /Size 18 /Root 1 0 R >>
+startxref
+8759
+%%EOF

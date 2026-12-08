@@ -1,10 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Layers, BookOpen, FileText, Award, FolderGit2, Users, Plus, CheckCircle, Clock, Trash2, ChevronRight, AlertCircle, X } from 'lucide-react';
+import { Layers, BookOpen, FileText, Award, FolderGit2, Users, Plus, Clock, Trash2, X, Copy, Check, KeyRound, Eye } from 'lucide-react';
+import PdfPreviewModal, { withAuthToken } from '../../components/common/PdfPreviewModal';
 
 export default function TeacherWorkspace({ selectedCourseId, setActivePage, onOpenLesson }) {
   const [courses, setCourses] = useState([]);
   const [currentCourseId, setCurrentCourseId] = useState(selectedCourseId || null);
   const [courseData, setCourseData] = useState(null);
+  const [activeClassCode, setActiveClassCode] = useState(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [activeTab, setActiveTab] = useState('modules'); // 'modules', 'assignments', 'quizzes', 'materials', 'students'
   const [loading, setLoading] = useState(true);
 
@@ -49,12 +53,21 @@ export default function TeacherWorkspace({ selectedCourseId, setActivePage, onOp
     setLoading(true);
     try {
       const token = localStorage.getItem('learnspace_token');
-      const res = await fetch(`/api/courses/${id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const headers = { 'Authorization': `Bearer ${token}` };
+      const [res, ccRes] = await Promise.all([
+        fetch(`/api/courses/${id}`, { headers }),
+        fetch(`/api/class-codes/course/${id}`, { headers })
+      ]);
       if (res.ok) {
         const data = await res.json();
         setCourseData(data);
+      }
+      if (ccRes.ok) {
+        const ccData = await ccRes.json();
+        const active = (ccData.codes || []).find((c) => c.is_active);
+        setActiveClassCode(active ? active.code : null);
+      } else {
+        setActiveClassCode(null);
       }
     } catch (err) {
       console.error(err);
@@ -204,15 +217,33 @@ export default function TeacherWorkspace({ selectedCourseId, setActivePage, onOp
       ) : (
         <>
           {/* Course Overview Banner */}
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-2xl p-6 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="bg-slate-900 rounded-2xl p-6 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6 border border-slate-800">
             <div className="space-y-2">
-              <span className="bg-white/20 text-white text-[10px] uppercase font-bold px-2.5 py-1 rounded-md">
-                {courseData.course_code} • {courseData.category_name}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="bg-blue-600/30 border border-blue-400/30 text-blue-100 text-[10px] uppercase font-bold px-2.5 py-1 rounded-md font-mono">
+                  {courseData.course_code} • {courseData.category_name || courseData.subject || 'Course'}
+                </span>
+                {activeClassCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(activeClassCode);
+                      setCopiedCode(true);
+                      setTimeout(() => setCopiedCode(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-[11px] font-mono font-bold px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                    title="Copy student join class code"
+                  >
+                    <KeyRound className="w-3 h-3 text-blue-300" />
+                    <span>Class Code: {activeClassCode}</span>
+                    {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-300" />}
+                  </button>
+                )}
+              </div>
               <h2 className="font-heading font-bold text-2xl text-white">
                 {courseData.title}
               </h2>
-              <p className="text-xs text-blue-100 max-w-2xl leading-relaxed">
+              <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
                 {courseData.short_description || courseData.description}
               </p>
             </div>
@@ -302,6 +333,22 @@ export default function TeacherWorkspace({ selectedCourseId, setActivePage, onOp
                         </div>
 
                         <div className="flex items-center gap-2">
+                          {mod.document_url && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc({
+                                title: mod.document_name || `${mod.title} PDF`,
+                                subtitle: `${courseData.title} • Module Document`,
+                                previewUrl: mod.document_url,
+                                downloadUrl: `${mod.document_url}?download=1`,
+                                fileType: 'pdf'
+                              })}
+                              className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>Module PDF</span>
+                            </button>
+                          )}
                           <button
                             onClick={() => {
                               setSelectedModuleId(mod.id);
@@ -449,25 +496,50 @@ export default function TeacherWorkspace({ selectedCourseId, setActivePage, onOp
               </div>
 
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100">
-                {courseData.materials?.map(m => (
-                  <div key={m.id} className="p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <FolderGit2 className="w-4 h-4 text-blue-500" />
-                      <div>
-                        <h4 className="font-heading font-bold text-xs text-slate-900">{m.title}</h4>
-                        <span className="text-[10px] text-slate-400 uppercase font-mono">{m.file_type || 'PDF Document'}</span>
+                {courseData.materials?.map(m => {
+                  const previewUrl = m.storage_path ? `/api/files/material/${m.id}` : (m.preview_url || m.external_url);
+                  const downloadUrl = m.storage_path ? `/api/files/material/${m.id}?download=1` : m.external_url;
+                  return (
+                    <div key={m.id} className="p-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <FolderGit2 className="w-4 h-4 text-blue-500 shrink-0" />
+                        <div className="min-w-0">
+                          <h4 className="font-heading font-bold text-xs text-slate-900 truncate">{m.title}</h4>
+                          <span className="text-[10px] text-slate-400 uppercase font-mono">
+                            {m.file_type || 'PDF'} {!m.is_visible && '• Hidden from students'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {previewUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc({
+                              title: m.title,
+                              subtitle: courseData.title,
+                              previewUrl,
+                              downloadUrl,
+                              fileType: m.file_type || 'pdf'
+                            })}
+                            className="text-xs text-blue-600 hover:bg-blue-50 px-2.5 py-1 rounded-lg font-semibold cursor-pointer"
+                          >
+                            Preview
+                          </button>
+                        )}
+                        {downloadUrl && (
+                          <a
+                            href={withAuthToken(downloadUrl)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs text-slate-600 hover:text-slate-900 hover:underline font-semibold"
+                          >
+                            Open
+                          </a>
+                        )}
                       </div>
                     </div>
-                    <a
-                      href={m.file_url || '#'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-blue-600 hover:underline font-semibold"
-                    >
-                      Open Link
-                    </a>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -620,6 +692,16 @@ export default function TeacherWorkspace({ selectedCourseId, setActivePage, onOp
         </div>
       )}
 
+      <PdfPreviewModal
+        isOpen={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.title}
+        subtitle={previewDoc?.subtitle}
+        previewUrl={previewDoc?.previewUrl}
+        downloadUrl={previewDoc?.downloadUrl}
+        fileType={previewDoc?.fileType || 'pdf'}
+        allowDownload={true}
+      />
     </div>
   );
 }

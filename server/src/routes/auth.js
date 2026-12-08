@@ -161,6 +161,71 @@ router.post('/forgot-password', async (req, res) => {
   }
 });
 
+// Update authenticated user's profile details (first name, last name, headline, location, avatar URL)
+router.patch('/profile', authenticateToken, async (req, res) => {
+  const { first_name, last_name, firstName, lastName, headline, location, avatar_url, avatarUrl } = req.body;
+  const fName = String(first_name ?? firstName ?? '').trim();
+  const lName = String(last_name ?? lastName ?? '').trim();
+  if (!fName || !lName) {
+    return res.status(400).json({ error: 'First name and last name are required.' });
+  }
+
+  try {
+    const cleanHeadline = headline !== undefined ? String(headline).trim().slice(0, 250) : null;
+    const cleanLocation = location !== undefined ? String(location).trim().slice(0, 100) : null;
+    const cleanAvatar = (avatar_url ?? avatarUrl) !== undefined ? String(avatar_url ?? avatarUrl).trim() : undefined;
+
+    if (cleanAvatar !== undefined) {
+      await pool.query(
+        `UPDATE users SET first_name = ?, last_name = ?, headline = ?, location = ?, avatar_url = ? WHERE id = ?`,
+        [fName, lName, cleanHeadline, cleanLocation, cleanAvatar || null, req.user.id]
+      );
+    } else {
+      await pool.query(
+        `UPDATE users SET first_name = ?, last_name = ?, headline = ?, location = ? WHERE id = ?`,
+        [fName, lName, cleanHeadline, cleanLocation, req.user.id]
+      );
+    }
+
+    await pool.query(
+      `INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, summary)
+       VALUES (?, 'PROFILE_UPDATED', 'users', ?, ?)`,
+      [req.user.id, req.user.id, `User #${req.user.id} updated personal profile`]
+    );
+
+    const [rows] = await pool.query(
+      `SELECT u.id, u.first_name, u.last_name, u.email, u.avatar_url, u.headline, u.location, u.account_status, u.last_login_at, r.name as role
+       FROM users u
+       JOIN user_roles ur ON u.id = ur.user_id
+       JOIN roles r ON ur.role_id = r.id
+       WHERE u.id = ? LIMIT 1`,
+      [req.user.id]
+    );
+    const u = rows[0];
+    res.json({
+      success: true,
+      message: 'Profile updated successfully.',
+      user: {
+        id: u.id,
+        email: u.email,
+        firstName: u.first_name,
+        lastName: u.last_name,
+        first_name: u.first_name,
+        last_name: u.last_name,
+        avatar_url: u.avatar_url,
+        avatarUrl: u.avatar_url,
+        headline: u.headline,
+        location: u.location,
+        account_status: u.account_status,
+        role: u.role,
+        lastLoginAt: u.last_login_at
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Change Password for authenticated user
 router.post('/change-password', authenticateToken, async (req, res) => {
   const { currentPassword, newPassword } = req.body;

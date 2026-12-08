@@ -51,7 +51,13 @@ export default function Login() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: forgotEmail.trim() })
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       setForgotSuccessMessage(data.message || 'Password reset request submitted.');
     } catch (err) {
       setForgotSuccessMessage('If an institutional account matches that address, password reset instructions have been issued.');

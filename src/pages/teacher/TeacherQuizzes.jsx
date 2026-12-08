@@ -1,328 +1,505 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { 
-  Award, Plus, Trash2, Clock, CheckCircle, 
-  X, Search, Layers, Sparkles, Eye, Edit3, CheckCircle2, 
-  BookOpen, ArrowUpDown
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Award, Plus, Trash2, Clock, CheckCircle, X, Search, Sparkles, Edit3,
+  Upload, ShieldAlert, Cpu, AlertCircle, Send, RefreshCw, ListChecks,
+  Layers, BookOpen, FileText
 } from 'lucide-react';
+import { formatPhDate } from '../../utils/dateUtils';
 
-// Interactive Templates for Rapid Quiz Authoring
-const QUIZ_PRESETS = [
-  {
-    id: 'design-tokens',
-    badge: 'Design System',
-    title: 'Quiz 2: Design Tokens, Spacing Scales & WCAG Contrast',
-    timeLimit: 15,
-    passingScore: 75,
-    instructions: 'Test your understanding of semantic tokens, 8pt spacing grids, and WCAG 2.1 AA accessibility ratios. Once started, the countdown timer cannot be paused.',
-    sampleQuestion: {
-      text: 'What is the minimum WCAG 2.1 AA contrast ratio required for standard body text against its background?',
-      choices: [
-        { text: '3:1 contrast ratio', isCorrect: false },
-        { text: '4.5:1 contrast ratio', isCorrect: true },
-        { text: '7:1 contrast ratio', isCorrect: false },
-        { text: '2:1 contrast ratio', isCorrect: false }
-      ]
-    }
-  },
-  {
-    id: 'backend-api',
-    badge: 'Backend & API',
-    title: 'Benchmark 3: REST Architecture, Status Codes & Express Middleware',
-    timeLimit: 20,
-    passingScore: 70,
-    instructions: 'Comprehensive check covering idempotent HTTP methods, Express middleware lifecycle, and relational connection pooling.',
-    sampleQuestion: {
-      text: 'Which HTTP method should be used for updating a specific field without replacing the entire resource?',
-      choices: [
-        { text: 'PUT', isCorrect: false },
-        { text: 'PATCH', isCorrect: true },
-        { text: 'POST', isCorrect: false },
-        { text: 'OPTIONS', isCorrect: false }
-      ]
-    }
-  },
-  {
-    id: 'sql-db',
-    badge: 'Database Modeling',
-    title: 'Assessment: SQL Relational Integrity & MariaDB Indexing',
-    timeLimit: 25,
-    passingScore: 80,
-    instructions: 'Evaluation of foreign key constraints, composite index optimization, and connection pool query queuing.',
-    sampleQuestion: {
-      text: 'What happens when a foreign key constraint has ON DELETE CASCADE specified?',
-      choices: [
-        { text: 'The parent row deletion is blocked', isCorrect: false },
-        { text: 'Related child rows in the table are automatically deleted', isCorrect: true },
-        { text: 'The child foreign key is set to NULL', isCorrect: false },
-        { text: 'An audit log is generated without modifying data', isCorrect: false }
-      ]
-    }
-  },
-  {
-    id: 'quick-check',
-    badge: 'Knowledge Check',
-    title: 'Weekly Check: React 19 State Synchronization & Hooks',
-    timeLimit: 10,
-    passingScore: 70,
-    instructions: 'A quick 5-question comprehension check on React 19 state synchronization and memoization.',
-    sampleQuestion: {
-      text: 'What is the primary purpose of the useMemo hook?',
-      choices: [
-        { text: 'To trigger side-effects after DOM render', isCorrect: false },
-        { text: 'To cache the result of an expensive calculation between re-renders', isCorrect: true },
-        { text: 'To bind component state to URL query parameters', isCorrect: false },
-        { text: 'To create a mutable ref object', isCorrect: false }
-      ]
-    }
-  }
-];
-
-const TIME_LIMIT_PRESETS = [10, 15, 20, 30, 45, 60];
-const PASSING_SCORE_PRESETS = [60, 70, 75, 80, 85, 90];
+const QUESTION_TYPE_LABELS = {
+  multiple_choice: 'Multiple Choice',
+  true_false: 'True / False',
+  identification: 'Identification'
+};
 
 export default function TeacherQuizzes({ setActivePage }) {
   const [quizzes, setQuizzes] = useState([]);
   const [courses, setCourses] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState('all');
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState('latest');
   const [loading, setLoading] = useState(true);
-  
-  // Create Quiz Modal State
-  const [quizModalOpen, setQuizModalOpen] = useState(false);
-  const [modalTab, setModalTab] = useState('builder'); // 'builder' | 'preview'
+
+  // Local Ollama Status
+  const [ollamaStatus, setOllamaStatus] = useState({ available: false, models: [], defaultModel: null });
+  const [selectedModel, setSelectedModel] = useState('');
+
+  // Create / AI Quiz Studio Modal
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioMode, setStudioMode] = useState('manual'); // 'manual' | 'ai'
   const [targetCourseId, setTargetCourseId] = useState('');
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [timeLimit, setTimeLimit] = useState(20);
   const [passingScore, setPassingScore] = useState(75);
-  const [previewSampleQuestion, setPreviewSampleQuestion] = useState(QUIZ_PRESETS[0].sampleQuestion);
-  const [simulatedSelectedChoice, setSimulatedSelectedChoice] = useState(1);
-  const [submittingQuiz, setSubmittingQuiz] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState(3);
+  const [monitoringEnabled, setMonitoringEnabled] = useState(true);
+  const [maxViolations, setMaxViolations] = useState(3);
+  const [violationAction, setViolationAction] = useState('auto_submit'); // 'warn' | 'auto_submit' | 'lock'
 
-  // Add Question Modal State
-  const [questionModalOpen, setQuestionModalOpen] = useState(false);
-  const [activeQuizForQuestion, setActiveQuizForQuestion] = useState(null);
-  const [questionText, setQuestionText] = useState('');
-  const [points, setPoints] = useState(10);
-  const [choices, setChoices] = useState([
+  // AI Quiz Generator Inputs + Draft Questions Review
+  const [aiSourceMode, setAiSourceMode] = useState('modules'); // 'modules' | 'course' | 'upload'
+  const [courseModules, setCourseModules] = useState([]);
+  const [loadingCourseModules, setLoadingCourseModules] = useState(false);
+  const [selectedModuleIds, setSelectedModuleIds] = useState([]);
+  const [aiFile, setAiFile] = useState(null);
+  const [aiRawText, setAiRawText] = useState('');
+  const [aiNumQuestions, setAiNumQuestions] = useState(5);
+  const [aiDifficulty, setAiDifficulty] = useState('intermediate');
+  const [aiTypes, setAiTypes] = useState(['multiple_choice', 'true_false', 'identification']);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiStageText, setAiStageText] = useState('');
+  const [aiProgressPct, setAiProgressPct] = useState(0);
+  const [aiDiagnostics, setAiDiagnostics] = useState(null);
+  const [aiError, setAiError] = useState('');
+  const [aiModelUsed, setAiModelUsed] = useState(null);
+  const [draftQuestions, setDraftQuestions] = useState([]);
+  const [savingQuiz, setSavingQuiz] = useState(false);
+
+  // Manage Questions Modal for Existing Quiz
+  const [manageQuiz, setManageQuiz] = useState(null);
+  const [manageQuizQuestions, setManageQuizQuestions] = useState([]);
+  const [newQType, setNewQType] = useState('multiple_choice');
+  const [newQText, setNewQText] = useState('');
+  const [newQPoints, setNewQPoints] = useState(10);
+  const [newQExplanation, setNewQExplanation] = useState('');
+  const [newQCorrectAnswer, setNewQCorrectAnswer] = useState('');
+  const [newQChoices, setNewQChoices] = useState([
     { text: '', isCorrect: true },
     { text: '', isCorrect: false },
     { text: '', isCorrect: false },
     { text: '', isCorrect: false }
   ]);
-  const [explanation, setExplanation] = useState('');
-  const [submittingQuestion, setSubmittingQuestion] = useState(false);
-  const [message, setMessage] = useState(null);
+  const [addingQ, setAddingQ] = useState(false);
 
-  // Reload Quizzes Data
+  // Monitoring & Attempts Inspector Modal
+  const [attemptsModalQuiz, setAttemptsModalQuiz] = useState(null);
+  const [attemptsData, setAttemptsData] = useState([]);
+  const [loadingAttempts, setLoadingAttempts] = useState(false);
+
+  const [toast, setToast] = useState(null);
+  const showToast = (type, text) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 4000);
+  };
+
   const loadData = useCallback(async () => {
     try {
       const token = localStorage.getItem('learnspace_token');
-      const [qRes, cRes] = await Promise.all([
-        fetch('/api/quizzes', { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch('/api/courses', { headers: { 'Authorization': `Bearer ${token}` } })
+      const [qRes, cRes, aiRes] = await Promise.all([
+        fetch('/api/quizzes', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/courses', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/ai/status', { headers: { Authorization: `Bearer ${token}` } })
       ]);
-
-      if (qRes.ok) {
-        const qData = await qRes.json();
-        setQuizzes(qData);
-      }
+      if (qRes.ok) setQuizzes(await qRes.json());
       if (cRes.ok) {
         const cData = await cRes.json();
         setCourses(cData);
+        if (cData.length > 0) setTargetCourseId((prev) => prev || String(cData[0].id));
+      }
+      if (aiRes.ok) {
+        const statusData = await aiRes.json();
+        setOllamaStatus(statusData);
+        if (statusData.defaultModel) setSelectedModel((prev) => prev || statusData.defaultModel);
       }
     } catch (err) {
-      console.error('Failed to load quizzes:', err);
+      console.error(err);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  // Initial Fetch
   useEffect(() => {
-    let isMounted = true;
-    async function init() {
+    loadData();
+  }, [loadData]);
+
+  // Fetch modules & lessons for the selected target class whenever targetCourseId changes
+  useEffect(() => {
+    if (!targetCourseId) {
+      setCourseModules([]);
+      setSelectedModuleIds([]);
+      return;
+    }
+    let active = true;
+    async function fetchCourseModules() {
+      setLoadingCourseModules(true);
       try {
         const token = localStorage.getItem('learnspace_token');
-        const [qRes, cRes] = await Promise.all([
-          fetch('/api/quizzes', { headers: { 'Authorization': `Bearer ${token}` } }),
-          fetch('/api/courses', { headers: { 'Authorization': `Bearer ${token}` } })
-        ]);
-
-        if (!isMounted) return;
-
-        if (qRes.ok) {
-          const qData = await qRes.json();
-          setQuizzes(qData);
-        }
-        if (cRes.ok) {
-          const cData = await cRes.json();
-          setCourses(cData);
-          if (cData.length > 0) {
-            setTargetCourseId(prev => prev || cData[0].id);
-          }
+        const res = await fetch(`/api/courses/${targetCourseId}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (active && res.ok) {
+          const data = await res.json();
+          const mods = data.modules || [];
+          setCourseModules(mods);
+          setSelectedModuleIds(mods.length > 0 ? [mods[0].id] : []);
         }
       } catch (err) {
-        console.error('Failed to init quizzes data:', err);
+        console.error('Failed to load modules for quiz AI source:', err);
       } finally {
-        if (isMounted) setLoading(false);
+        if (active) setLoadingCourseModules(false);
       }
     }
+    fetchCourseModules();
+    return () => { active = false; };
+  }, [targetCourseId]);
 
-    init();
-    return () => { isMounted = false; };
-  }, []);
-
-  // Apply Quiz Template
-  const handleApplyPreset = (preset) => {
-    setTitle(preset.title);
-    setTimeLimit(preset.timeLimit);
-    setPassingScore(preset.passingScore);
-    setInstructions(preset.instructions);
-    if (preset.sampleQuestion) {
-      setPreviewSampleQuestion(preset.sampleQuestion);
-      setSimulatedSelectedChoice(preset.sampleQuestion.choices.findIndex(c => c.isCorrect));
-    }
+  const toggleSelectedModule = (modId) => {
+    setSelectedModuleIds((prev) =>
+      prev.includes(modId) ? prev.filter((id) => id !== modId) : [...prev, modId]
+    );
   };
 
-  // Create Quiz Handler
-  const handleCreateQuiz = async (e) => {
-    if (e) e.preventDefault();
-    if (!title.trim() || !targetCourseId) {
-      alert('Course and quiz title are required.');
+  const openQuizStudio = (mode = 'manual') => {
+    setStudioMode(mode);
+    setTitle('');
+    setInstructions('');
+    setTimeLimit(20);
+    setPassingScore(75);
+    setMaxAttempts(3);
+    setMonitoringEnabled(true);
+    setMaxViolations(3);
+    setViolationAction('auto_submit');
+    setAiFile(null);
+    setAiRawText('');
+    setAiError('');
+    setAiDiagnostics(null);
+    setAiModelUsed(null);
+    setDraftQuestions([]);
+    setStudioOpen(true);
+  };
+
+  const toggleAiType = (type) => {
+    setAiTypes((prev) => {
+      if (prev.includes(type)) {
+        return prev.length > 1 ? prev.filter((t) => t !== type) : prev;
+      }
+      return [...prev, type];
+    });
+  };
+
+  // Generate quiz questions via Local Ollama (from Selected Modules, Entire Class/Course, or Uploaded PDF/Text)
+  const handleGenerateQuizAI = async (e) => {
+    e.preventDefault();
+    if (aiSourceMode === 'upload' && !aiFile && aiRawText.trim().length < 30) {
+      setAiError('Upload a PDF/TXT/MD file or paste at least 30 characters of source text.');
+      return;
+    }
+    if (aiSourceMode === 'course' && !targetCourseId) {
+      setAiError('Select a class/course first.');
+      return;
+    }
+    if (aiSourceMode === 'modules' && selectedModuleIds.length === 0) {
+      setAiError('Select at least one module from the class to generate quiz items from.');
       return;
     }
 
-    setSubmittingQuiz(true);
+    const requestedItems = Math.min(30, Math.max(1, parseInt(aiNumQuestions, 10) || 5));
+
+    setAiGenerating(true);
+    setAiError('');
+    setAiDiagnostics(null);
+    setAiProgressPct(5);
+    setAiStageText(
+      aiSourceMode === 'modules'
+        ? `Loading ${selectedModuleIds.length} selected module(s) & indexing lessons/PDFs…`
+        : aiSourceMode === 'course'
+          ? 'Loading all modules, lessons & PDFs from selected class…'
+          : 'Extracting PDF structure & indexing source chunks…'
+    );
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const formData = new FormData();
+      formData.append('sourceMode', aiSourceMode);
+      if (targetCourseId) formData.append('courseId', String(targetCourseId));
+      if (aiSourceMode === 'modules') {
+        formData.append('moduleIds', JSON.stringify(selectedModuleIds));
+      }
+      if (aiSourceMode === 'upload') {
+        if (aiFile) formData.append('document', aiFile);
+        if (aiRawText.trim()) formData.append('rawText', aiRawText.trim());
+      }
+      if (selectedModel) formData.append('model', selectedModel);
+      formData.append('numQuestions', String(requestedItems));
+      formData.append('questionTypes', JSON.stringify(aiTypes));
+      formData.append('difficulty', aiDifficulty);
+
+      const res = await fetch('/api/ai/generate-quiz?stream=1', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      let data = null;
+
+      if (contentType.includes('application/x-ndjson') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              const evt = JSON.parse(line);
+              if (evt.type === 'progress') {
+                if (evt.message) setAiStageText(evt.message);
+                if (typeof evt.percent === 'number') setAiProgressPct(evt.percent);
+              } else if (evt.type === 'error') {
+                setAiError(evt.error || 'Failed to generate quiz with local Ollama.');
+                return;
+              } else if (evt.type === 'complete') {
+                data = evt.data;
+              }
+            } catch {
+              // ignore partial line
+            }
+          }
+        }
+      } else {
+        data = await res.json();
+        if (!res.ok) {
+          setAiError(data?.error || 'Failed to generate quiz with local Ollama.');
+          return;
+        }
+      }
+
+      if (!data?.quiz) {
+        setAiError('Quiz generation did not return structured questions. Please retry.');
+        return;
+      }
+
+      const generated = data.quiz;
+      setTitle(generated.quiz_title || '');
+      setInstructions(generated.instructions || '');
+      setDraftQuestions(generated.questions || []);
+      setAiModelUsed(generated.model);
+      setAiDiagnostics({
+        extraction: data.extraction || null,
+        validation: generated.validation || null
+      });
+      showToast('success', `Generated ${generated.questions.length} verified, page-cited questions with ${generated.model}. Review and edit before saving.`);
+    } catch (err) {
+      console.error(err);
+      setAiError('Network error while contacting local Ollama AI.');
+    } finally {
+      setAiGenerating(false);
+      setAiStageText('');
+      setAiProgressPct(0);
+    }
+  };
+
+  // Edit generated draft questions before saving
+  const updateDraftQuestion = (qIdx, patch) => {
+    setDraftQuestions((prev) => prev.map((q, idx) => (idx === qIdx ? { ...q, ...patch } : q)));
+  };
+
+  const updateDraftChoice = (qIdx, cIdx, patch) => {
+    setDraftQuestions((prev) =>
+      prev.map((q, idx) => {
+        if (idx !== qIdx) return q;
+        const nextChoices = (q.choices || []).map((c, ci) => {
+          if (patch.isCorrect === true) {
+            return ci === cIdx ? { ...c, ...patch, isCorrect: true } : { ...c, isCorrect: false };
+          }
+          return ci === cIdx ? { ...c, ...patch } : c;
+        });
+        const correctChoice = nextChoices.find((c) => c.isCorrect);
+        return { ...q, choices: nextChoices, correct_answer: correctChoice ? correctChoice.text : q.correct_answer };
+      })
+    );
+  };
+
+  const addBlankDraftQuestion = (type = 'multiple_choice') => {
+    const base =
+      type === 'true_false'
+        ? {
+            question_type: 'true_false',
+            question_text: '',
+            points: 10,
+            correct_answer: 'True',
+            explanation: '',
+            choices: [
+              { text: 'True', isCorrect: true },
+              { text: 'False', isCorrect: false }
+            ]
+          }
+        : type === 'identification'
+        ? {
+            question_type: 'identification',
+            question_text: '',
+            points: 10,
+            correct_answer: '',
+            explanation: '',
+            choices: []
+          }
+        : {
+            question_type: 'multiple_choice',
+            question_text: '',
+            points: 10,
+            correct_answer: '',
+            explanation: '',
+            choices: [
+              { text: '', isCorrect: true },
+              { text: '', isCorrect: false },
+              { text: '', isCorrect: false },
+              { text: '', isCorrect: false }
+            ]
+          };
+    setDraftQuestions((prev) => [...prev, base]);
+  };
+
+  const removeDraftQuestion = (idx) => {
+    setDraftQuestions((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  // Save Approved Quiz (Draft or Published)
+  const handleSaveQuiz = async (targetStatus = 'published') => {
+    if (!title.trim() || !targetCourseId) {
+      showToast('error', 'Course and quiz title are required.');
+      return;
+    }
+
+    setSavingQuiz(true);
     try {
       const token = localStorage.getItem('learnspace_token');
       const res = await fetch('/api/quizzes', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
-          course_id: targetCourseId,
+          course_id: Number(targetCourseId),
           title: title.trim(),
-          instructions: instructions.trim() || 'Complete all multiple-choice questions within the allotted time limit.',
+          instructions: instructions.trim() || 'Answer all questions within the allotted duration.',
           time_limit_minutes: parseInt(timeLimit, 10) || 15,
-          passing_score: parseFloat(passingScore) || 75.0
+          max_attempts: parseInt(maxAttempts, 10) || 3,
+          passing_score: parseFloat(passingScore) || 70,
+          status: targetStatus,
+          monitoring_enabled: monitoringEnabled,
+          max_violations: parseInt(maxViolations, 10) || 3,
+          violation_action: violationAction,
+          ai_generated: Boolean(aiModelUsed),
+          ai_model: aiModelUsed,
+          questions: draftQuestions.filter((q) => q.question_text?.trim())
         })
       });
-
+      const data = await res.json();
       if (res.ok) {
-        const createdData = await res.json();
-        
-        // If template has a sample question, add it as first question automatically
-        if (previewSampleQuestion && createdData.id) {
-          try {
-            await fetch(`/api/quizzes/${createdData.id}/questions`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-              },
-              body: JSON.stringify({
-                question_text: previewSampleQuestion.text,
-                points: 10,
-                explanation: 'Sample question seeded from quiz template.',
-                choices: previewSampleQuestion.choices
-              })
-            });
-          } catch (qErr) {
-            console.error('Error seeding initial question:', qErr);
-          }
-        }
-
-        setMessage({ type: 'success', text: 'Timed assessment quiz created successfully!' });
-        setTimeout(() => setMessage(null), 3500);
-        setQuizModalOpen(false);
-        setTitle('');
-        setInstructions('');
-        setTimeLimit(20);
-        setPassingScore(75);
-        setModalTab('builder');
+        showToast('success', targetStatus === 'draft' ? 'Quiz saved as draft.' : 'Quiz approved and published.');
+        setStudioOpen(false);
         loadData();
       } else {
-        const err = await res.json();
-        alert(err.error || 'Failed to create quiz');
+        showToast('error', data.error || 'Could not save quiz.');
       }
     } catch (err) {
       console.error(err);
-      alert('Network error while creating quiz');
+      showToast('error', 'Network error while saving quiz.');
     } finally {
-      setSubmittingQuiz(false);
+      setSavingQuiz(false);
     }
   };
 
-  // Add Question Handler
-  const handleAddQuestion = async (e) => {
-    e.preventDefault();
-    if (!questionText.trim() || !activeQuizForQuestion) {
-      alert('Question text is required.');
-      return;
-    }
-
-    // Verify at least one correct choice
-    const hasCorrect = choices.some(c => c.isCorrect && c.text.trim());
-    if (!hasCorrect) {
-      alert('Please fill out and mark at least one correct choice.');
-      return;
-    }
-
-    setSubmittingQuestion(true);
+  // Manage existing quiz questions
+  const openManageQuestions = async (quiz) => {
+    setManageQuiz(quiz);
     try {
       const token = localStorage.getItem('learnspace_token');
-      const res = await fetch(`/api/quizzes/${activeQuizForQuestion.id}/questions`, {
+      const res = await fetch(`/api/quizzes/${quiz.id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setManageQuizQuestions(data.questions || []);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleChangeNewQType = (type) => {
+    setNewQType(type);
+    if (type === 'true_false') {
+      setNewQChoices([
+        { text: 'True', isCorrect: true },
+        { text: 'False', isCorrect: false }
+      ]);
+      setNewQCorrectAnswer('True');
+    } else if (type === 'identification') {
+      setNewQChoices([]);
+      setNewQCorrectAnswer('');
+    } else {
+      setNewQChoices([
+        { text: '', isCorrect: true },
+        { text: '', isCorrect: false },
+        { text: '', isCorrect: false },
+        { text: '', isCorrect: false }
+      ]);
+      setNewQCorrectAnswer('');
+    }
+  };
+
+  const handleAddSingleQuestion = async (e) => {
+    e.preventDefault();
+    if (!newQText.trim() || !manageQuiz) return;
+    if (newQType === 'identification' && !newQCorrectAnswer.trim()) {
+      showToast('error', 'Provide the expected answer for identification questions.');
+      return;
+    }
+
+    setAddingQ(true);
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const payload = {
+        question_type: newQType,
+        question_text: newQText.trim(),
+        points: parseInt(newQPoints, 10) || 10,
+        explanation: newQExplanation.trim(),
+        correct_answer:
+          newQType === 'identification'
+            ? newQCorrectAnswer.trim()
+            : (newQChoices.find((c) => c.isCorrect)?.text || ''),
+        choices: newQType === 'identification' ? [] : newQChoices
+      };
+
+      const res = await fetch(`/api/quizzes/${manageQuiz.id}/questions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({
-          question_text: questionText.trim(),
-          points: parseInt(points, 10) || 10,
-          explanation: explanation.trim(),
-          choices: choices.map(c => ({ text: c.text.trim() || 'Option', isCorrect: c.isCorrect }))
-        })
+        body: JSON.stringify(payload)
       });
-
       if (res.ok) {
-        setMessage({ type: 'success', text: `Question added to "${activeQuizForQuestion.title}"!` });
-        setTimeout(() => setMessage(null), 3000);
-        setQuestionModalOpen(false);
-        setQuestionText('');
-        setChoices([
-          { text: '', isCorrect: true },
-          { text: '', isCorrect: false },
-          { text: '', isCorrect: false },
-          { text: '', isCorrect: false }
-        ]);
-        setExplanation('');
+        setNewQText('');
+        setNewQExplanation('');
+        setNewQCorrectAnswer('');
+        handleChangeNewQType(newQType);
+        openManageQuestions(manageQuiz);
         loadData();
-      } else {
-        alert('Failed to add question to quiz');
+        showToast('success', 'Question added.');
       }
     } catch (err) {
       console.error(err);
-      alert('Network error while adding question');
     } finally {
-      setSubmittingQuestion(false);
+      setAddingQ(false);
     }
   };
 
-  // Delete Quiz
-  const handleDelete = async (id, quizTitle) => {
-    if (!confirm(`Are you sure you want to delete quiz "${quizTitle}"?`)) return;
+  const handleDeleteQuestion = async (questionId) => {
     try {
       const token = localStorage.getItem('learnspace_token');
-      const res = await fetch(`/api/quizzes/${id}`, {
+      const res = await fetch(`/api/quizzes/questions/${questionId}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
-        setMessage({ type: 'success', text: 'Quiz removed from curriculum.' });
-        setTimeout(() => setMessage(null), 3000);
+        openManageQuestions(manageQuiz);
         loadData();
       }
     } catch (err) {
@@ -330,820 +507,1175 @@ export default function TeacherQuizzes({ setActivePage }) {
     }
   };
 
-  const handleChoiceChange = (idx, text) => {
-    const updated = [...choices];
-    updated[idx].text = text;
-    setChoices(updated);
+  const handlePublishQuiz = async (quiz) => {
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const res = await fetch(`/api/quizzes/${quiz.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ status: 'published' })
+      });
+      if (res.ok) {
+        showToast('success', `"${quiz.title}" published.`);
+        loadData();
+      }
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  const handleSetCorrectChoice = (idx) => {
-    const updated = choices.map((c, i) => ({
-      ...c,
-      isCorrect: i === idx
-    }));
-    setChoices(updated);
+  const handleDeleteQuiz = async (quiz) => {
+    if (!confirm(`Delete quiz "${quiz.title}"?`)) return;
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const res = await fetch(`/api/quizzes/${quiz.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        showToast('success', 'Quiz deleted.');
+        loadData();
+      }
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  // Filtered & Sorted Quizzes
+  const openAttemptsInspector = async (quiz) => {
+    setAttemptsModalQuiz(quiz);
+    setLoadingAttempts(true);
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const res = await fetch(`/api/quizzes/${quiz.id}/attempts`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAttemptsData(data.attempts || []);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingAttempts(false);
+    }
+  };
+
   const filteredQuizzes = useMemo(() => {
-    let result = quizzes.filter(q => {
+    return quizzes.filter((q) => {
       const matchesCourse = selectedCourse === 'all' || String(q.course_id) === String(selectedCourse);
       const query = search.toLowerCase().trim();
-      const matchesSearch = !query || 
-        q.title.toLowerCase().includes(query) || 
-        (q.instructions && q.instructions.toLowerCase().includes(query)) ||
+      const matchesSearch =
+        !query ||
+        q.title.toLowerCase().includes(query) ||
         (q.course_title && q.course_title.toLowerCase().includes(query));
-
       return matchesCourse && matchesSearch;
     });
-
-    result.sort((a, b) => {
-      if (sortBy === 'questions-desc') return (b.question_count || 0) - (a.question_count || 0);
-      if (sortBy === 'time-desc') return (b.time_limit_minutes || 0) - (a.time_limit_minutes || 0);
-      if (sortBy === 'name-asc') return a.title.localeCompare(b.title);
-      if (sortBy === 'latest') return new Date(b.created_at) - new Date(a.created_at);
-      return 0;
-    });
-
-    return result;
-  }, [quizzes, selectedCourse, search, sortBy]);
-
-  // Overall Quiz Metrics
-  const quizMetrics = useMemo(() => {
-    const total = quizzes.length;
-    const totalQuestions = quizzes.reduce((sum, q) => sum + (parseInt(q.question_count, 10) || 0), 0);
-    const totalAttempts = quizzes.reduce((sum, q) => sum + (parseInt(q.attempt_count, 10) || 0), 0);
-    const avgPass = total > 0 ? Math.round(quizzes.reduce((sum, q) => sum + (parseFloat(q.passing_score) || 75), 0) / total) : 75;
-
-    return { total, totalQuestions, totalAttempts, avgPass };
-  }, [quizzes]);
-
-  // Current Selected Course Obj
-  const currentCourseObj = useMemo(() => {
-    return courses.find(c => String(c.id) === String(targetCourseId)) || courses[0];
-  }, [courses, targetCourseId]);
+  }, [quizzes, selectedCourse, search]);
 
   return (
     <div className="space-y-6">
-      
-      {/* =========================================================================
-          PAGE HEADER
-      ========================================================================= */}
-      <div className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Header */}
+      <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-blue-600 bg-blue-50 px-2.5 py-1 rounded-md">
-              Assessment Engine
-            </span>
-            <span className="text-[11px] text-slate-400 font-medium">
-              • Quizzes & Timed Knowledge Checks
-            </span>
-          </div>
-          <h1 className="font-heading font-bold text-2xl text-slate-900 mt-2 tracking-tight">
-            Quiz Management
-          </h1>
-          <p className="text-xs text-slate-500 mt-1 max-w-xl leading-relaxed">
-            Create timed multiple-choice assessments, configure passing criteria, author questions, and monitor student evaluation scores.
+          <h1 className="font-heading font-bold text-xl text-slate-900">Quiz Management</h1>
+          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+            Build multiple-choice, true/false, and identification quizzes manually or from PDFs via local Ollama AI, with configurable attempt monitoring.
           </p>
         </div>
 
-        <button 
-          onClick={() => {
-            if (courses.length > 0 && !targetCourseId) {
-              setTargetCourseId(courses[0].id);
-            }
-            setModalTab('builder');
-            setQuizModalOpen(true);
-          }}
-          className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition-all shadow-xs flex items-center gap-2 cursor-pointer self-start sm:self-auto shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Quiz</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={() => openQuizStudio('ai')}
+            className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Generate quiz from PDF (AI)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openQuizStudio('manual')}
+            className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New quiz</span>
+          </button>
+        </div>
       </div>
 
-      {/* Global Alert Notification */}
-      {message && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs flex items-center justify-between animate-in fade-in">
+      {/* Ollama Status Strip */}
+      <div className={`px-4 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+        ollamaStatus.available ? 'bg-teal-50/70 border-teal-200 text-teal-900' : 'bg-amber-50 border-amber-200 text-amber-900'
+      }`}>
+        <div className="flex items-center gap-2">
+          <Cpu className="w-4 h-4 shrink-0" />
+          {ollamaStatus.available ? (
+            <span>
+              <strong>Local Ollama Ready</strong> — Model: <code className="font-mono font-bold">{selectedModel || ollamaStatus.defaultModel}</code>
+            </span>
+          ) : (
+            <span><strong>Local Ollama Offline</strong> — Start Ollama locally to enable PDF-to-Quiz generation.</span>
+          )}
+        </div>
+      </div>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`p-3.5 rounded-xl text-xs flex items-center justify-between border ${
+            toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="font-medium">{message.text}</span>
+            {toast.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle className="w-4 h-4 shrink-0" />}
+            <span className="font-medium">{toast.text}</span>
           </div>
-          <button onClick={() => setMessage(null)} className="text-emerald-700 hover:text-emerald-900">
-            <X className="w-3.5 h-3.5" />
+          <button type="button" onClick={() => setToast(null)} className="cursor-pointer" aria-label="Dismiss">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* =========================================================================
-          INTERACTIVE QUIZ KPI TILES
-      ========================================================================= */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        
-        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Quizzes</span>
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-              <Award className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-heading font-bold text-2xl text-slate-900">{quizMetrics.total}</span>
-            <span className="text-[10px] text-slate-400 font-medium">assessments</span>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Question Pool</span>
-            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-              <Layers className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-heading font-bold text-2xl text-slate-900">{quizMetrics.totalQuestions}</span>
-            <span className="text-[10px] text-indigo-600 font-medium">questions</span>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Student Attempts</span>
-            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-heading font-bold text-2xl text-slate-900">{quizMetrics.totalAttempts}</span>
-            <span className="text-[10px] text-emerald-600 font-medium">recorded</span>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Avg Pass Threshold</span>
-            <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
-              <Sparkles className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-heading font-bold text-2xl text-slate-900">{quizMetrics.avgPass}%</span>
-            <span className="text-[10px] text-slate-400 font-medium">minimum</span>
-          </div>
-        </div>
-
-      </div>
-
-      {/* =========================================================================
-          ACTION TOOLBAR (SEARCH, COURSE FILTER, SORT)
-      ========================================================================= */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-        
-        {/* Search */}
-        <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input 
-            type="text" 
-            placeholder="Search quizzes by title, instructions, or course..." 
+      {/* Search & Course Filter */}
+      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Search quizzes…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800"
+            className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
           />
-          {search && (
-            <button 
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
-
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <BookOpen className="w-3.5 h-3.5 text-slate-400" />
-            <span className="text-[11px] font-semibold text-slate-500">Course:</span>
-            <select 
-              value={selectedCourse} 
-              onChange={(e) => setSelectedCourse(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="all">All Courses</option>
-              {courses.map(c => (
-                <option key={c.id} value={c.id}>{c.course_code ? `${c.course_code} - ${c.title}` : c.title}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-            <span className="text-[11px] font-semibold text-slate-500">Sort By:</span>
-            <select 
-              value={sortBy} 
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="latest">Latest Created</option>
-              <option value="questions-desc">Most Questions</option>
-              <option value="time-desc">Longest Duration</option>
-              <option value="name-asc">Name (A-Z)</option>
-            </select>
-          </div>
-
-          {(selectedCourse !== 'all' || search) && (
-            <button
-              onClick={() => {
-                setSelectedCourse('all');
-                setSearch('');
-              }}
-              className="text-[11px] text-blue-600 font-semibold hover:underline px-2 py-1 cursor-pointer"
-            >
-              Reset Filters
-            </button>
-          )}
-
-        </div>
-
+        <select
+          value={selectedCourse}
+          onChange={(e) => setSelectedCourse(e.target.value)}
+          className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-800 cursor-pointer"
+        >
+          <option value="all">All Courses</option>
+          {courses.map((c) => (
+            <option key={c.id} value={c.id}>{c.course_code} — {c.title}</option>
+          ))}
+        </select>
       </div>
 
-      {/* =========================================================================
-          QUIZZES GRID CARDS
-      ========================================================================= */}
+      {/* Quizzes Grid */}
       {loading ? (
-        <div className="bg-white rounded-2xl p-12 text-center text-xs text-slate-400 border border-slate-100">
-          <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
-          Loading quizzes...
+        <div className="bg-white rounded-2xl p-12 text-center text-xs text-slate-400 border border-slate-200/80">
+          <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+          Loading quizzes…
         </div>
       ) : filteredQuizzes.length === 0 ? (
-        <div className="bg-white rounded-2xl p-12 text-center text-slate-400 border border-slate-100">
-          <Award className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-          <p className="text-sm font-semibold text-slate-700">No quizzes configured yet</p>
-          <p className="text-xs text-slate-400 mt-1">Click "New Quiz" to design timed assessments and build question pools.</p>
+        <div className="bg-white rounded-2xl p-12 text-center text-slate-500 border border-slate-200/80 space-y-2">
+          <Award className="w-8 h-8 text-slate-300 mx-auto" />
+          <p className="text-sm font-semibold text-slate-800">No quizzes found</p>
+          <p className="text-xs text-slate-500">Create a quiz manually or upload a PDF to generate questions with local Ollama AI.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filteredQuizzes.map((q) => (
-            <div key={q.id} className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 flex flex-col justify-between hover:shadow-md transition-all group">
-              <div className="space-y-4">
-                
-                {/* Course Tag & Time Limit */}
-                <div className="flex items-start justify-between gap-3">
-                  <span className="text-[10px] font-mono uppercase font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-md">
-                    {q.course_code || 'COURSE'}
-                  </span>
-                  
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium bg-slate-50 px-2.5 py-1 rounded-lg">
+            <div key={q.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
+                      {q.course_code}
+                    </span>
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                      q.status === 'draft'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
+                      {q.status === 'draft' ? 'Draft' : 'Published'}
+                    </span>
+                    {q.ai_generated ? (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                        AI ({q.ai_model || 'Ollama'})
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="text-xs text-slate-500 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-blue-600" />
-                    <span>{q.time_limit_minutes} min duration</span>
-                  </div>
+                    {q.time_limit_minutes}m
+                  </span>
                 </div>
 
-                {/* Title & Instructions */}
                 <div>
-                  <h3 className="font-heading font-bold text-base text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-1">
-                    {q.title}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                    {q.instructions || 'Review module lessons before attempting this timed multiple-choice assessment.'}
-                  </p>
+                  <h3 className="font-heading font-bold text-base text-slate-900">{q.title}</h3>
+                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{q.instructions}</p>
                 </div>
 
-                {/* Stats Row */}
-                <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50/80 rounded-2xl border border-slate-100 text-center">
-                  <div>
-                    <span className="text-[10px] text-slate-400 block font-semibold">Questions</span>
-                    <span className="font-heading font-bold text-sm text-slate-800">{q.question_count || 0}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 block font-semibold">Passing Score</span>
-                    <span className="font-heading font-bold text-sm text-emerald-600">{q.passing_score}%</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 block font-semibold">Attempts</span>
-                    <span className="font-heading font-bold text-sm text-slate-800">{q.attempt_count || 0}</span>
-                  </div>
+                {/* Monitoring Policy Pill */}
+                <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-slate-600">
+                  <ShieldAlert className={`w-3.5 h-3.5 ${q.monitoring_enabled ? 'text-teal-600' : 'text-slate-400'}`} />
+                  {q.monitoring_enabled ? (
+                    <span>
+                      Monitoring ON • Max <strong>{q.max_violations || 3}</strong> violations → <strong className="uppercase">{String(q.violation_action || 'auto_submit').replace('_', ' ')}</strong>
+                    </span>
+                  ) : (
+                    <span>Attempt monitoring disabled</span>
+                  )}
                 </div>
 
+                <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-100 text-center tabular-nums">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Questions</span>
+                    <span className="font-bold text-sm text-slate-900">{q.question_count || 0}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Passing</span>
+                    <span className="font-bold text-sm text-emerald-700">{q.passing_score}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Attempts</span>
+                    <span className="font-bold text-sm text-slate-900">{q.attempt_count || 0}</span>
+                  </div>
+                </div>
               </div>
 
-              {/* Card Actions */}
-              <div className="pt-4 flex items-center justify-between gap-2 border-t border-slate-100 mt-4">
-                <button
-                  onClick={() => {
-                    setActiveQuizForQuestion(q);
-                    setQuestionModalOpen(true);
-                  }}
-                  className="bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Question ({q.question_count || 0})</span>
-                </button>
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openManageQuestions(q)}
+                    className="bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
+                  >
+                    <ListChecks className="w-3.5 h-3.5" />
+                    <span>Questions ({q.question_count || 0})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openAttemptsInspector(q)}
+                    className="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Monitoring ({q.attempt_count || 0})</span>
+                  </button>
+
+                  {q.status === 'draft' && (
+                    <button
+                      type="button"
+                      onClick={() => handlePublishQuiz(q)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Publish</span>
+                    </button>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-1">
                   {setActivePage && (
                     <button
+                      type="button"
                       onClick={() => setActivePage('teacher-gradebook')}
-                      className="p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-colors cursor-pointer"
-                      title="Inspect Quiz Scores in Gradebook"
+                      className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg cursor-pointer"
+                      title="Open Gradebook"
+                      aria-label="Open Gradebook"
                     >
                       <Award className="w-4 h-4" />
                     </button>
                   )}
-
                   <button
-                    onClick={() => handleDelete(q.id, q.title)}
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
-                    title="Delete Quiz"
+                    type="button"
+                    onClick={() => handleDeleteQuiz(q)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                    title="Delete quiz"
+                    aria-label={`Delete ${q.title}`}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-
             </div>
           ))}
         </div>
       )}
 
-      {/* =========================================================================
-          INTERACTIVE "CREATE NEW QUIZ" STUDIO MODAL
-      ========================================================================= */}
-      {quizModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl border border-slate-100 flex flex-col max-h-[92vh]">
-            
-            {/* Modal Top Bar */}
-            <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50/70">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-blue-600 text-white rounded-2xl shadow-xs">
-                  <Award className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading font-bold text-lg text-slate-900 leading-tight">
-                    Quiz Assessment Studio
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Configure timed rules, passing thresholds, and preview live countdown interface
-                  </p>
-                </div>
+      {/* =====================================================================
+          CREATE QUIZ + LOCAL OLLAMA AI PDF-TO-QUIZ STUDIO MODAL
+      ===================================================================== */}
+      {studioOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl w-full max-w-4xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-heading font-bold text-base text-slate-900">
+                  {studioMode === 'ai' ? 'AI Quiz Generator (Local Ollama)' : 'Create New Quiz'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Configure duration, passing threshold, attempt monitoring rules, and review questions before publishing.
+                </p>
               </div>
-
-              {/* Dual-Mode Switcher: Builder vs Student Preview */}
               <div className="flex items-center gap-2 self-end sm:self-auto">
-                <div className="flex items-center p-1 bg-slate-200/60 rounded-xl text-xs font-semibold">
+                <div className="flex items-center p-1 bg-slate-200/70 rounded-xl text-xs font-semibold">
                   <button
                     type="button"
-                    onClick={() => setModalTab('builder')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      modalTab === 'builder' 
-                        ? 'bg-white text-blue-600 shadow-xs font-bold' 
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    onClick={() => setStudioMode('ai')}
+                    className={`px-3 py-1 rounded-lg flex items-center gap-1 cursor-pointer ${studioMode === 'ai' ? 'bg-white text-teal-700 font-bold shadow-xs' : 'text-slate-600'}`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>PDF AI Generator</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStudioMode('manual')}
+                    className={`px-3 py-1 rounded-lg flex items-center gap-1 cursor-pointer ${studioMode === 'manual' ? 'bg-white text-blue-700 font-bold shadow-xs' : 'text-slate-600'}`}
                   >
                     <Edit3 className="w-3.5 h-3.5" />
-                    <span>Builder</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('preview')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      modalTab === 'preview' 
-                        ? 'bg-white text-blue-600 shadow-xs font-bold' 
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Live Student Quiz</span>
+                    <span>Quiz & Questions ({draftQuestions.length})</span>
                   </button>
                 </div>
-
-                <button 
-                  onClick={() => setQuizModalOpen(false)} 
-                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
-                >
+                <button type="button" onClick={() => setStudioOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" aria-label="Close">
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-
-              {modalTab === 'builder' ? (
-                /* ================= BUILDER FORM ================= */
-                <form id="quiz-builder-form" onSubmit={handleCreateQuiz} className="space-y-6 text-xs">
-                  
-                  {/* Preset Template Chips */}
-                  <div className="bg-slate-50/80 rounded-2xl p-3.5 border border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                        Quick Quiz Presets
-                      </span>
-                      <span className="text-[10px] text-slate-400">Click to autofill time limit & passing criteria</span>
+            <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+              {/* AI PDF Upload & Generation Controls */}
+              {studioMode === 'ai' && (
+                <form onSubmit={handleGenerateQuizAI} className="space-y-4 border-b border-slate-200 pb-5">
+                  {aiError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{aiError}</span>
                     </div>
+                  )}
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {QUIZ_PRESETS.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleApplyPreset(p)}
-                          className="p-2.5 rounded-xl border border-slate-200/80 bg-white hover:border-blue-300 hover:bg-blue-50/30 text-left transition-all cursor-pointer"
+                  {/* Source Mode Selector: Selected Modules | Entire Class | Upload PDF/Text */}
+                  <div className="space-y-2">
+                    <span className="block font-semibold text-slate-700">Generate Quiz Based On</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {[
+                        {
+                          id: 'modules',
+                          label: 'Selected Module(s)',
+                          desc: 'Pick specific modules & PDFs',
+                          icon: Layers
+                        },
+                        {
+                          id: 'course',
+                          label: 'Entire Class / Course',
+                          desc: 'All modules, lessons & materials',
+                          icon: BookOpen
+                        },
+                        {
+                          id: 'upload',
+                          label: 'Upload PDF / Text',
+                          desc: 'Standalone document or notes',
+                          icon: Upload
+                        }
+                      ].map((opt) => {
+                        const Icon = opt.icon;
+                        const active = aiSourceMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setAiSourceMode(opt.id);
+                              setAiError('');
+                            }}
+                            className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                              active
+                                ? 'bg-teal-50 border-teal-500 ring-1 ring-teal-500/30 text-teal-950'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300'
+                            }`}
+                          >
+                            <div className={`p-1.5 rounded-lg shrink-0 ${active ? 'bg-teal-600 text-white' : 'bg-white text-slate-500 border border-slate-200'}`}>
+                              <Icon className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="font-bold text-xs block">{opt.label}</span>
+                              <span className="text-[11px] text-slate-500 block leading-snug">{opt.desc}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Class / Course Selector + Module Picker when generating from Class or Selected Modules */}
+                  {(aiSourceMode === 'modules' || aiSourceMode === 'course') && (
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex-1">
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Select Class / Course *
+                          </label>
+                          <select
+                            value={targetCourseId}
+                            onChange={(e) => setTargetCourseId(e.target.value)}
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-xs text-slate-800"
+                          >
+                            {courses.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.course_code} — {c.title}{c.section_name ? ` (${c.section_name})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {aiSourceMode === 'modules' && courseModules.length > 0 && (
+                          <div className="flex items-center gap-2 sm:pt-5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedModuleIds(courseModules.map((m) => m.id))}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                            >
+                              Select All ({courseModules.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedModuleIds([])}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-500 cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {loadingCourseModules ? (
+                        <p className="text-[11px] text-slate-500 flex items-center gap-2">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                          Loading modules and lessons for this class…
+                        </p>
+                      ) : aiSourceMode === 'course' ? (
+                        <div className="p-3 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                          <BookOpen className="w-4 h-4 text-teal-600 shrink-0" />
+                          <span>
+                            Will generate quiz items across <strong className="text-slate-900">{courseModules.length} module(s)</strong>,{' '}
+                            <strong className="text-slate-900">
+                              {courseModules.reduce((sum, m) => sum + (m.lessons?.length || 0), 0)} lesson(s)
+                            </strong>
+                            , and all attached PDFs/materials in this class.
+                          </span>
+                        </div>
+                      ) : courseModules.length === 0 ? (
+                        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
+                          This class has no modules yet. Add modules first or switch to <strong>Upload PDF / Text</strong>.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <span className="block text-[11px] font-semibold text-slate-600">
+                            Choose Module(s) to Include ({selectedModuleIds.length} selected)
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                            {courseModules.map((mod, idx) => {
+                              const checked = selectedModuleIds.includes(mod.id);
+                              const lessonCount = mod.lessons?.length || 0;
+                              const hasPdf = Boolean(mod.document_path || mod.document_url);
+                              return (
+                                <label
+                                  key={mod.id}
+                                  className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'bg-teal-50/70 border-teal-400 text-teal-950'
+                                      : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleSelectedModule(mod.id)}
+                                    className="mt-0.5 accent-teal-600 cursor-pointer"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <span className="font-semibold text-xs block truncate">
+                                      {idx + 1}. {mod.title}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 flex items-center gap-2 mt-0.5">
+                                      <span>{lessonCount} {lessonCount === 1 ? 'lesson' : 'lessons'}</span>
+                                      {hasPdf && (
+                                        <span className="inline-flex items-center gap-0.5 text-rose-700 font-semibold">
+                                          <FileText className="w-3 h-3" />
+                                          PDF attached
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Model, Number of Quiz Items (with quick presets!), & Difficulty */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Ollama Model</label>
+                      <select
+                        value={selectedModel}
+                        onChange={(e) => setSelectedModel(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-semibold"
+                      >
+                        {ollamaStatus.models.length === 0 ? (
+                          <option value="">No local models detected</option>
+                        ) : (
+                          ollamaStatus.models.map((m) => (
+                            <option key={m.name} value={m.name}>{m.name}</option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Number of Quiz Items (1–30)</label>
+                      <div className="flex items-center gap-1.5">
+                        {[5, 10, 15, 20].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setAiNumQuestions(preset)}
+                            className={`px-2 py-2 rounded-lg font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+                              Number(aiNumQuestions) === preset
+                                ? 'bg-teal-600 text-white'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={aiNumQuestions}
+                          onChange={(e) => setAiNumQuestions(e.target.value)}
+                          aria-label="Custom number of quiz items"
+                          className="w-16 px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-center"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Difficulty</label>
+                      <select
+                        value={aiDifficulty}
+                        onChange={(e) => setAiDifficulty(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                      >
+                        <option value="foundational">Foundational</option>
+                        <option value="intermediate">Intermediate</option>
+                        <option value="advanced">Advanced</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Supported Question Types */}
+                  <div>
+                    <span className="block font-semibold text-slate-700 mb-1.5">Question Types to Generate</span>
+                    <div className="flex flex-wrap gap-2">
+                      {['multiple_choice', 'true_false', 'identification'].map((type) => (
+                        <label
+                          key={type}
+                          className={`flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer font-semibold ${
+                            aiTypes.includes(type)
+                              ? 'bg-teal-50 border-teal-400 text-teal-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                          }`}
                         >
-                          <span className="font-bold text-[11px] text-slate-800 block truncate">
-                            {p.badge}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono mt-0.5 block">
-                            {p.timeLimit}m • Pass: {p.passingScore}%
-                          </span>
-                        </button>
+                          <input
+                            type="checkbox"
+                            checked={aiTypes.includes(type)}
+                            onChange={() => toggleAiType(type)}
+                            className="accent-teal-600"
+                          />
+                          <span>{QUESTION_TYPE_LABELS[type]}</span>
+                        </label>
                       ))}
                     </div>
                   </div>
 
-                  {/* Course & Title */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {aiSourceMode === 'upload' && (
+                    <>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Target Course *
+                        <label className="block font-semibold text-slate-700 mb-1">Upload PDF / Text Document</label>
+                        <label className="flex flex-col items-center justify-center gap-1 p-4 border-2 border-dashed border-slate-300 hover:border-teal-400 bg-slate-50 rounded-xl cursor-pointer text-center">
+                          <Upload className="w-5 h-5 text-teal-600" />
+                          <span className="font-semibold text-slate-800">
+                            {aiFile ? `Selected: ${aiFile.name}` : 'Click to upload PDF, TXT, or MD material'}
+                          </span>
+                          <input
+                            type="file"
+                            accept=".pdf,.txt,.md,application/pdf,text/plain"
+                            onChange={(e) => setAiFile(e.target.files?.[0] || null)}
+                            className="hidden"
+                          />
                         </label>
-                        <select 
-                          value={targetCourseId}
-                          onChange={e => setTargetCourseId(e.target.value)}
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-semibold text-slate-800"
-                          required
-                        >
-                          {courses.map(c => (
-                            <option key={c.id} value={c.id}>
-                              {c.course_code ? `${c.course_code} - ${c.title}` : c.title}
-                            </option>
-                          ))}
-                        </select>
                       </div>
 
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Quiz Title *
-                        </label>
-                        <input 
-                          type="text" 
-                          required 
-                          value={title} 
-                          onChange={e => setTitle(e.target.value)} 
-                          placeholder="e.g. Assessment 2: Design Tokens & Accessibility Standards"
-                          className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-semibold text-xs" 
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Or Paste Source Material</label>
+                        <textarea
+                          rows={3}
+                          value={aiRawText}
+                          onChange={(e) => setAiRawText(e.target.value)}
+                          placeholder="Paste lesson reading or notes to generate grounded questions…"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                         />
                       </div>
-                    </div>
-                  </div>
+                    </>
+                  )}
 
-                  {/* Time Limit & Passing Score Controls */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    
-                    {/* Time Limit */}
-                    <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[11px] text-slate-700">Time Limit (Minutes)</span>
-                        <span className="font-mono font-bold text-blue-600 text-xs">{timeLimit} mins</span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {TIME_LIMIT_PRESETS.map((mins) => (
-                          <button
-                            key={mins}
-                            type="button"
-                            onClick={() => setTimeLimit(mins)}
-                            className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer ${
-                              parseInt(timeLimit, 10) === mins
-                                ? 'bg-blue-600 text-white shadow-xs'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                            }`}
-                          >
-                            {mins}m
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Passing Score Threshold */}
-                    <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[11px] text-slate-700">Passing Threshold (%)</span>
-                        <span className="font-mono font-bold text-emerald-600 text-xs">{passingScore}%</span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {PASSING_SCORE_PRESETS.map((score) => (
-                          <button
-                            key={score}
-                            type="button"
-                            onClick={() => setPassingScore(score)}
-                            className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer ${
-                              parseFloat(passingScore) === score
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                            }`}
-                          >
-                            {score}%
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                  </div>
-
-                  {/* Instructions */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-2">
-                    <label className="block text-[11px] font-bold text-slate-700">
-                      Assessment Guidelines & Rules
-                    </label>
-                    <textarea 
-                      rows={4} 
-                      value={instructions} 
-                      onChange={e => setInstructions(e.target.value)} 
-                      placeholder="Explain test duration, allowable resources, question count, and submission policies..."
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-[11px] text-slate-800 leading-relaxed" 
-                    />
-                  </div>
-
-                </form>
-              ) : (
-                /* ================= LIVE STUDENT QUIZ PREVIEW ================= */
-                <div className="space-y-5 animate-in fade-in">
-                  
-                  {/* Top Notification */}
-                  <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-3.5 flex items-center justify-between text-xs text-blue-800">
-                    <div className="flex items-center gap-2">
-                      <Eye className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span className="font-semibold">Interactive Student Simulation</span>
-                    </div>
-                    <span className="text-[11px] text-blue-600">Simulating active student countdown</span>
-                  </div>
-
-                  {/* Live Quiz Interface Mockup */}
-                  <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
-                    
-                    {/* Quiz Top Banner */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono uppercase font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
-                            {currentCourseObj?.course_code || 'COURSE'}
-                          </span>
-                          <span className="text-[11px] text-slate-400">Passing Grade: {passingScore}%</span>
-                        </div>
-                        <h2 className="font-heading font-bold text-xl text-slate-900 mt-1">
-                          {title || 'Untitled Assessment Quiz'}
-                        </h2>
-                      </div>
-
-                      {/* Animated Simulated Countdown Timer */}
-                      <div className="flex items-center gap-2 bg-rose-50 text-rose-700 px-4 py-2 rounded-2xl border border-rose-200 self-start sm:self-auto font-mono text-sm font-bold">
-                        <Clock className="w-4 h-4 text-rose-500 animate-pulse" />
-                        <span>{String(timeLimit).padStart(2, '0')}:00 Remaining</span>
-                      </div>
-                    </div>
-
-                    {/* Instructions */}
-                    <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                      {instructions || 'Please read each question carefully and select the single best answer. Submit before the timer expires.'}
-                    </p>
-
-                    {/* Interactive Sample Question */}
-                    <div className="p-6 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">
-                          Question 1 of 1 (10 pts)
+                  {aiGenerating && (
+                    <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-2">
+                      <div className="flex items-center justify-between text-teal-900 font-semibold text-xs">
+                        <span className="flex items-center gap-2">
+                          <div className="w-3.5 h-3.5 border-2 border-teal-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                          <span>{aiStageText || 'Analyzing document & generating…'}</span>
                         </span>
-                        <span className="text-[10px] text-slate-400">Single Choice</span>
+                        <span className="font-mono tabular-nums">{aiProgressPct}%</span>
                       </div>
-
-                      <h4 className="font-heading font-bold text-sm text-slate-900 leading-snug">
-                        {previewSampleQuestion?.text}
-                      </h4>
-
-                      {/* Interactive Radio Choices */}
-                      <div className="space-y-2.5 pt-1">
-                        {previewSampleQuestion?.choices?.map((choice, cIdx) => {
-                          const isSelected = simulatedSelectedChoice === cIdx;
-                          return (
-                            <div 
-                              key={cIdx}
-                              onClick={() => setSimulatedSelectedChoice(cIdx)}
-                              className={`p-3.5 rounded-xl border flex items-center justify-between transition-all cursor-pointer ${
-                                isSelected 
-                                  ? 'border-blue-500 bg-blue-50/30 ring-2 ring-blue-500/20 text-blue-900 font-semibold' 
-                                  : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3">
-                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                                  isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'
-                                }`}>
-                                  {isSelected && <div className="w-1.5 h-1.5 bg-white rounded-full"></div>}
-                                </div>
-                                <span className="text-xs">{choice.text}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
+                      <div className="w-full h-1.5 bg-teal-100 rounded-full overflow-hidden">
+                        <div className="h-full bg-teal-600 rounded-full transition-all duration-300" style={{ width: `${Math.max(6, aiProgressPct)}%` }} />
                       </div>
-
                     </div>
+                  )}
 
+                  {aiDiagnostics?.extraction && !aiGenerating && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                      <span className="font-bold text-slate-800">Extraction &amp; Verification:</span>
+                      <span className="px-2 py-0.5 bg-white border border-slate-200 rounded font-mono">{aiDiagnostics.extraction.extractionRoute}</span>
+                      <span>{aiDiagnostics.extraction.pageCount} page(s)</span>
+                      <span>• {aiDiagnostics.extraction.chunksCount} chunk(s)</span>
+                      {aiDiagnostics.extraction.ocrPages > 0 && <span className="text-amber-700 font-semibold">• {aiDiagnostics.extraction.ocrPages} OCR</span>}
+                      {aiDiagnostics.validation?.avgGroundingScore > 0 && (
+                        <span className="text-emerald-700 font-semibold">• {aiDiagnostics.validation.avgGroundingScore}% grounded</span>
+                      )}
+                      {aiDiagnostics.validation?.duplicatesRemoved > 0 && (
+                        <span>• {aiDiagnostics.validation.duplicatesRemoved} duplicate(s) filtered</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-slate-500">
+                      Questions will appear below for full review and editing before publishing.
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={aiGenerating || !ollamaStatus.available}
+                      className="bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-xl flex items-center gap-2 cursor-pointer"
+                    >
+                      {aiGenerating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      <span>{aiGenerating ? 'Analyzing document & generating…' : 'Generate questions'}</span>
+                    </button>
                   </div>
-
-                </div>
+                </form>
               )}
 
-            </div>
+              {/* Quiz Configuration Section (Always visible so teacher can review settings + generated questions) */}
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Target Course *</label>
+                    <select
+                      value={targetCourseId}
+                      onChange={(e) => setTargetCourseId(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    >
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>{c.course_code} — {c.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">Quiz Title *</label>
+                    <input
+                      type="text"
+                      required
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g. Module 2 Assessment: Relational Database Normalization"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    />
+                  </div>
+                </div>
 
-            {/* Modal Bottom Actions */}
-            <div className="p-4 sm:p-5 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
-              <button 
-                type="button" 
-                onClick={() => setQuizModalOpen(false)} 
-                className="px-4 py-2 text-slate-600 font-semibold hover:bg-slate-100 rounded-xl text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Instructions</label>
+                  <textarea
+                    rows={2}
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    placeholder="Instructions shown to students before starting the quiz…"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
 
-              <div className="flex items-center gap-2">
-                {modalTab === 'builder' ? (
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('preview')}
-                    className="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl text-xs cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Preview Student Experience</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('builder')}
-                    className="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl text-xs cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Return to Builder</span>
-                  </button>
-                )}
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Duration (mins)</label>
+                    <input type="number" min={1} max={180} value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Passing Score (%)</label>
+                    <input type="number" min={1} max={100} value={passingScore} onChange={(e) => setPassingScore(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Max Attempts</label>
+                    <input type="number" min={1} max={10} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold" />
+                  </div>
+                </div>
 
-                <button 
-                  type="button"
-                  onClick={() => handleCreateQuiz()}
-                  disabled={submittingQuiz || !title.trim()} 
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl transition-all shadow-xs disabled:opacity-50 text-xs flex items-center gap-2 cursor-pointer"
-                >
-                  <Award className="w-4 h-4" />
-                  <span>{submittingQuiz ? 'Publishing Assessment...' : 'Create & Publish Quiz'}</span>
-                </button>
+                {/* Attempt Monitoring & Violation Restrictions Config */}
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  {aiGenerating && (
+                    <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-2">
+                      <div className="flex items-center justify-between text-teal-900 font-semibold text-xs">
+                        <span className="flex items-center gap-2">
+                          <div className="w-3.5 h-3.5 border-2 border-teal-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                          <span>{aiStageText || 'Analyzing document & generating…'}</span>
+                        </span>
+                        <span className="font-mono tabular-nums">{aiProgressPct}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-teal-100 rounded-full overflow-hidden">
+                        <div className="h-full bg-teal-600 rounded-full transition-all duration-300" style={{ width: `${Math.max(6, aiProgressPct)}%` }} />
+                      </div>
+                    </div>
+                  )}
+
+                  {aiDiagnostics?.extraction && !aiGenerating && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                      <span className="font-bold text-slate-800">Extraction &amp; Verification:</span>
+                      <span className="px-2 py-0.5 bg-white border border-slate-200 rounded font-mono">{aiDiagnostics.extraction.extractionRoute}</span>
+                      <span>{aiDiagnostics.extraction.pageCount} page(s)</span>
+                      <span>• {aiDiagnostics.extraction.chunksCount} chunk(s)</span>
+                      {aiDiagnostics.extraction.ocrPages > 0 && <span className="text-amber-700 font-semibold">• {aiDiagnostics.extraction.ocrPages} OCR</span>}
+                      {aiDiagnostics.validation?.avgGroundingScore > 0 && (
+                        <span className="text-emerald-700 font-semibold">• {aiDiagnostics.validation.avgGroundingScore}% grounded</span>
+                      )}
+                      {aiDiagnostics.validation?.duplicatesRemoved > 0 && (
+                        <span>• {aiDiagnostics.validation.duplicatesRemoved} duplicate(s) filtered</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 text-teal-600" />
+                      <span className="font-bold text-slate-800">Attempt Monitoring & Focus Restrictions</span>
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={monitoringEnabled}
+                        onChange={(e) => setMonitoringEnabled(e.target.checked)}
+                        className="w-4 h-4 accent-teal-600"
+                      />
+                      <span>Enable monitoring</span>
+                    </label>
+                  </div>
+
+                  {monitoringEnabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Maximum Permitted Violations (Tab switches / focus loss)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={maxViolations}
+                          onChange={(e) => setMaxViolations(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Action When Limit Reached
+                        </label>
+                        <select
+                          value={violationAction}
+                          onChange={(e) => setViolationAction(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold"
+                        >
+                          <option value="auto_submit">Automatically submit quiz</option>
+                          <option value="lock">Lock quiz attempt for teacher review</option>
+                          <option value="warn">Record warning & allow completion</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Editable Draft Questions Pool */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-heading font-bold text-sm text-slate-900">
+                      Questions Review ({draftQuestions.length})
+                    </h4>
+                    <div className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => addBlankDraftQuestion('multiple_choice')} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700 cursor-pointer">
+                        + Multiple Choice
+                      </button>
+                      <button type="button" onClick={() => addBlankDraftQuestion('true_false')} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700 cursor-pointer">
+                        + True/False
+                      </button>
+                      <button type="button" onClick={() => addBlankDraftQuestion('identification')} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700 cursor-pointer">
+                        + Identification
+                      </button>
+                    </div>
+                  </div>
+
+                  {draftQuestions.map((dq, qIdx) => (
+                    <div key={qIdx} className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
+                            Q{qIdx + 1}
+                          </span>
+                          <span className="text-[10px] font-semibold uppercase text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                            {QUESTION_TYPE_LABELS[dq.question_type] || dq.question_type}
+                          </span>
+                          {dq.source_page && (
+                            <span className="text-[10px] font-mono font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/70 px-2 py-0.5 rounded">
+                              Source: Page {dq.source_page}
+                            </span>
+                          )}
+                          {dq.answer_verified !== undefined && (
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
+                              dq.answer_verified
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                            }`}>
+                              {dq.answer_verified ? `Verified (${dq.grounding_score ?? 100}%)` : 'Review answer'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={dq.points}
+                            onChange={(e) => updateDraftQuestion(qIdx, { points: parseInt(e.target.value, 10) || 10 })}
+                            className="w-16 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center font-mono font-bold"
+                            aria-label="Question points"
+                          />
+                          <span className="text-[11px] text-slate-400">pts</span>
+                          <button type="button" onClick={() => removeDraftQuestion(qIdx)} className="text-slate-400 hover:text-rose-600 cursor-pointer" aria-label="Remove question">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={dq.question_text}
+                        onChange={(e) => updateDraftQuestion(qIdx, { question_text: e.target.value })}
+                        placeholder="Question prompt…"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-semibold"
+                      />
+
+                      {dq.question_type === 'identification' ? (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-emerald-700 mb-1">Expected Correct Answer</label>
+                          <input
+                            type="text"
+                            value={dq.correct_answer || ''}
+                            onChange={(e) => updateDraftQuestion(qIdx, { correct_answer: e.target.value })}
+                            placeholder="Exact term or concept…"
+                            className="w-full px-3 py-1.5 bg-emerald-50/60 border border-emerald-200 rounded-lg font-semibold text-emerald-900"
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {(dq.choices || []).map((ch, cIdx) => (
+                            <div key={cIdx} className="flex items-center gap-2">
+                              <input
+                                type="radio"
+                                name={`draft-correct-${qIdx}`}
+                                checked={Boolean(ch.isCorrect)}
+                                onChange={() => updateDraftChoice(qIdx, cIdx, { isCorrect: true })}
+                                className="accent-emerald-600 cursor-pointer"
+                              />
+                              <input
+                                type="text"
+                                value={ch.text}
+                                onChange={(e) => updateDraftChoice(qIdx, cIdx, { text: e.target.value })}
+                                placeholder={`Choice ${cIdx + 1}`}
+                                className={`flex-1 px-2.5 py-1.5 rounded-lg border text-xs ${
+                                  ch.isCorrect ? 'bg-emerald-50/70 border-emerald-300 font-semibold text-emerald-900' : 'bg-slate-50 border-slate-200'
+                                }`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <input
+                        type="text"
+                        value={dq.explanation || ''}
+                        onChange={(e) => updateDraftQuestion(qIdx, { explanation: e.target.value })}
+                        placeholder="Answer explanation (shown after submission)…"
+                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600"
+                      />
+                      {dq.source_excerpt && (
+                        <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/70 rounded-lg px-3 py-1.5">
+                          <span className="font-semibold text-slate-700">Supporting Source (p. {dq.source_page || 1}):</span> &ldquo;{dq.source_excerpt}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 
+            <div className="px-6 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+              <button type="button" onClick={() => setStudioOpen(false)} className="px-4 py-2 text-slate-600 font-semibold hover:bg-slate-100 rounded-xl text-xs cursor-pointer">
+                Cancel
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSaveQuiz('draft')}
+                  disabled={savingQuiz || !title.trim()}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50 font-semibold rounded-xl text-xs cursor-pointer"
+                >
+                  Save draft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveQuiz('published')}
+                  disabled={savingQuiz || !title.trim()}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{savingQuiz ? 'Saving…' : 'Approve & Publish Quiz'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* =========================================================================
-          INTERACTIVE "ADD QUESTION" MODAL
-      ========================================================================= */}
-      {questionModalOpen && activeQuizForQuestion && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-xl p-6 shadow-2xl border border-slate-100 space-y-4">
-            
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+      {/* Manage Questions Modal (Multiple Choice, True/False, Identification) */}
+      {manageQuiz && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="font-heading font-bold text-base text-slate-900">
-                  Add Question to Quiz
+                  Question Pool — {manageQuiz.title}
                 </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-sm">
-                  {activeQuizForQuestion.title}
-                </p>
+                <p className="text-[11px] text-slate-500">{manageQuizQuestions.length} questions configured</p>
               </div>
-              <button 
-                onClick={() => setQuestionModalOpen(false)} 
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
-              >
+              <button type="button" onClick={() => setManageQuiz(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" aria-label="Close">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleAddQuestion} className="space-y-4 text-xs">
-              
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Question Text *
-                </label>
-                <textarea 
-                  rows={2} 
-                  required
-                  value={questionText} 
-                  onChange={e => setQuestionText(e.target.value)} 
-                  placeholder="e.g. Which HTTP response code indicates an unauthorized request?"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
-                />
-              </div>
-
-              {/* Point Value */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-bold text-slate-700">Point Value</label>
-                  <span className="font-mono text-blue-600 font-bold">{points} pts</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {[5, 10, 15, 20].map((pVal) => (
-                    <button
-                      key={pVal}
-                      type="button"
-                      onClick={() => setPoints(pVal)}
-                      className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer ${
-                        points === pVal ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {pVal} pts
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Choices */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+              {/* Existing Questions */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[11px] font-bold text-slate-700">
-                    Choices (Select the radio of the correct answer)
-                  </label>
-                  <span className="text-[10px] text-emerald-600 font-semibold">
-                    ● Green = Correct Option
-                  </span>
-                </div>
-
-                {choices.map((c, idx) => (
-                  <div 
-                    key={idx}
-                    className={`flex items-center gap-2 p-2 rounded-xl border transition-all ${
-                      c.isCorrect ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-200 bg-slate-50'
-                    }`}
-                  >
-                    <input 
-                      type="radio" 
-                      name="correctChoice" 
-                      checked={c.isCorrect} 
-                      onChange={() => handleSetCorrectChoice(idx)}
-                      className="w-4 h-4 text-emerald-600 accent-emerald-600 cursor-pointer"
-                    />
-                    <input 
-                      type="text" 
-                      required 
-                      value={c.text} 
-                      onChange={e => handleChoiceChange(idx, e.target.value)} 
-                      placeholder={`Option ${String.fromCharCode(65 + idx)}`}
-                      className="w-full bg-transparent focus:outline-none text-xs text-slate-800 font-medium"
-                    />
+                {manageQuizQuestions.map((q, idx) => (
+                  <div key={q.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-blue-700 bg-blue-50 px-2 py-0.5 rounded mr-2">
+                          {QUESTION_TYPE_LABELS[q.question_type] || q.question_type}
+                        </span>
+                        <span className="font-semibold text-slate-900">{idx + 1}. {q.question_text}</span>
+                      </div>
+                      <button type="button" onClick={() => handleDeleteQuestion(q.id)} className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0" aria-label="Delete question">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    {q.question_type === 'identification' ? (
+                      <p className="text-[11px] text-emerald-700 font-semibold">Answer: {q.correct_answer}</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {(q.choices || []).map((c) => (
+                          <span key={c.id} className={`px-2 py-0.5 rounded text-[11px] ${c.is_correct ? 'bg-emerald-100 text-emerald-800 font-bold' : 'bg-white border border-slate-200 text-slate-600'}`}>
+                            {c.choice_text}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
 
-              {/* Explanation Hint */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Answer Explanation / Feedback (Optional)
-                </label>
-                <input 
-                  type="text" 
-                  value={explanation} 
-                  onChange={e => setExplanation(e.target.value)} 
-                  placeholder="e.g. 401 Unauthorized indicates unauthenticated user"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+              {/* Add Question Form */}
+              <form onSubmit={handleAddSingleQuestion} className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                <h4 className="font-heading font-bold text-sm text-slate-900">Add Question</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Question Type</label>
+                    <select
+                      value={newQType}
+                      onChange={(e) => handleChangeNewQType(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    >
+                      <option value="multiple_choice">Multiple Choice</option>
+                      <option value="true_false">True / False</option>
+                      <option value="identification">Identification</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Points</label>
+                    <input type="number" min={1} max={100} value={newQPoints} onChange={(e) => setNewQPoints(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold" />
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  value={newQText}
+                  onChange={(e) => setNewQText(e.target.value)}
+                  placeholder="Enter question text…"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                 />
-              </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button 
-                  type="button" 
-                  onClick={() => setQuestionModalOpen(false)} 
-                  className="px-4 py-2 text-slate-600 font-semibold hover:bg-slate-100 rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit" 
-                  disabled={submittingQuestion} 
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl transition-all shadow-xs disabled:opacity-50 cursor-pointer"
-                >
-                  {submittingQuestion ? 'Adding Question...' : 'Add Question'}
-                </button>
-              </div>
+                {newQType === 'identification' ? (
+                  <input
+                    type="text"
+                    required
+                    value={newQCorrectAnswer}
+                    onChange={(e) => setNewQCorrectAnswer(e.target.value)}
+                    placeholder="Expected exact answer (case-insensitive matching)…"
+                    className="w-full px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl font-semibold text-emerald-900"
+                  />
+                ) : (
+                  <div className="space-y-1.5">
+                    {newQChoices.map((ch, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="newq-correct"
+                          checked={ch.isCorrect}
+                          onChange={() => setNewQChoices((prev) => prev.map((c, i) => ({ ...c, isCorrect: i === idx })))}
+                          className="accent-emerald-600 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          required
+                          value={ch.text}
+                          readOnly={newQType === 'true_false'}
+                          onChange={(e) => setNewQChoices((prev) => prev.map((c, i) => (i === idx ? { ...c, text: e.target.value } : c)))}
+                          placeholder={`Option ${idx + 1}`}
+                          className="flex-1 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-            </form>
+                <input
+                  type="text"
+                  value={newQExplanation}
+                  onChange={(e) => setNewQExplanation(e.target.value)}
+                  placeholder="Explanation (optional)…"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                />
+
+                <div className="flex justify-end">
+                  <button type="submit" disabled={addingQ} className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-xl cursor-pointer">
+                    {addingQ ? 'Adding…' : 'Add question'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}
 
+      {/* Attempt Monitoring & Violations Inspector Modal */}
+      {attemptsModalQuiz && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl border border-slate-200 flex flex-col max-h-[88vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="font-heading font-bold text-base text-slate-900 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-amber-600" />
+                  <span>Attempt Monitoring Log — {attemptsModalQuiz.title}</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Review scores, tab-switch / focus-loss violations, and separate telemetry events (page refreshes or network interruptions).
+                </p>
+              </div>
+              <button type="button" onClick={() => setAttemptsModalQuiz(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+              {loadingAttempts ? (
+                <div className="py-10 text-center text-slate-400">Loading attempt logs…</div>
+              ) : attemptsData.length === 0 ? (
+                <div className="py-10 text-center text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                  No student attempts recorded for this quiz yet.
+                </div>
+              ) : (
+                attemptsData.map((att) => (
+                  <div key={att.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900">{att.student_name} <span className="font-normal text-slate-500">({att.student_email})</span></p>
+                        <p className="text-[11px] text-slate-500">
+                          Attempt #{att.attempt_number} • Started {formatPhDate(att.started_at, true)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-mono font-bold text-slate-800">
+                          {att.score ?? 0} / {att.max_score ?? 0}
+                        </span>
+                        <span className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
+                          att.violation_count > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}>
+                          {att.violation_count || 0} / {attemptsModalQuiz.max_violations || 3} violations
+                        </span>
+                        <span className="px-2 py-1 rounded-lg bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">
+                          {String(att.status).replace('_', ' ')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {att.locked_reason && (
+                      <p className="text-[11px] text-rose-700 bg-rose-50 px-3 py-1.5 rounded-lg border border-rose-200">
+                        {att.locked_reason}
+                      </p>
+                    )}
+
+                    {att.events && att.events.length > 0 && (
+                      <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+                        {att.events.map((ev) => (
+                          <div key={ev.id} className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-2">
+                              <span className={`px-1.5 py-0.5 rounded font-semibold uppercase text-[10px] ${
+                                ev.is_violation ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {ev.is_violation ? 'Violation' : 'Telemetry'}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-800">{ev.event_type}</span>
+                              {ev.details && <span className="text-slate-500">— {ev.details}</span>}
+                            </div>
+                            <span className="font-mono text-slate-400 shrink-0">
+                              {new Date(ev.occurred_at).toLocaleTimeString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

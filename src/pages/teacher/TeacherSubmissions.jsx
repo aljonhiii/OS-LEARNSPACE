@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { CheckSquare, Search, Filter, Star, Clock, FileText, CheckCircle, X, ExternalLink, Award } from 'lucide-react';
+import { CheckSquare, Filter, Clock, FileText, CheckCircle, X, Download, Eye } from 'lucide-react';
 import { formatPhDateTime } from '../../utils/dateUtils';
+import PdfPreviewModal, { withAuthToken } from '../../components/common/PdfPreviewModal';
 
 export default function TeacherSubmissions({ selectedAssignmentId }) {
   const [assignments, setAssignments] = useState([]);
@@ -16,6 +17,7 @@ export default function TeacherSubmissions({ selectedAssignmentId }) {
   const [feedback, setFeedback] = useState('');
   const [submittingGrade, setSubmittingGrade] = useState(false);
   const [message, setMessage] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   // Load Assignments
   useEffect(() => {
@@ -227,10 +229,41 @@ export default function TeacherSubmissions({ selectedAssignmentId }) {
                             {sub.submission_text || 'Deliverable uploaded.'}
                           </p>
                           {sub.file_name && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-blue-600 font-mono">
-                              <FileText className="w-3 h-3" />
-                              {sub.file_name}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              {sub.attachment_url ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewDoc({
+                                        title: sub.file_name,
+                                        subtitle: `Submitted by ${sub.student_name}`,
+                                        previewUrl: sub.attachment_url,
+                                        downloadUrl: `${sub.attachment_url}?download=1`,
+                                        fileType: String(sub.file_name).split('.').pop()?.toLowerCase() || 'pdf'
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 hover:underline font-mono cursor-pointer"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    <span>{sub.file_name}</span>
+                                  </button>
+                                  <a
+                                    href={withAuthToken(`${sub.attachment_url}?download=1`)}
+                                    download
+                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-blue-600 bg-slate-100 hover:bg-blue-50 px-2 py-0.5 rounded-md"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    <span>Download</span>
+                                  </a>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-mono">
+                                  <FileText className="w-3 h-3" />
+                                  {sub.file_name}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
                       </td>
@@ -286,9 +319,37 @@ export default function TeacherSubmissions({ selectedAssignmentId }) {
             </div>
 
             <div className="p-3 bg-slate-50 rounded-xl space-y-2 text-xs">
-              <div className="flex justify-between font-semibold text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-slate-700">
                 <span>Deliverable Text</span>
-                <span className="font-mono text-slate-400">{currentSubmission.file_name}</span>
+                {currentSubmission.attachment_url ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewDoc({
+                          title: currentSubmission.file_name || 'Student Submission',
+                          subtitle: `Submitted by ${currentSubmission.student_name}`,
+                          previewUrl: currentSubmission.attachment_url,
+                          downloadUrl: `${currentSubmission.attachment_url}?download=1`,
+                          fileType: String(currentSubmission.file_name || '').split('.').pop()?.toLowerCase() || 'pdf'
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline font-mono cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Preview {currentSubmission.file_name}</span>
+                    </button>
+                    <a
+                      href={withAuthToken(`${currentSubmission.attachment_url}?download=1`)}
+                      download
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-600 hover:text-blue-600"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                ) : (
+                  <span className="font-mono text-slate-400">{currentSubmission.file_name}</span>
+                )}
               </div>
               <p className="text-slate-600 leading-relaxed bg-white p-3 rounded-lg border border-slate-200/60 max-h-32 overflow-y-auto">
                 {currentSubmission.submission_text || 'No description attached.'}
@@ -333,6 +394,16 @@ export default function TeacherSubmissions({ selectedAssignmentId }) {
         </div>
       )}
 
+      <PdfPreviewModal
+        isOpen={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.title}
+        subtitle={previewDoc?.subtitle}
+        previewUrl={previewDoc?.previewUrl}
+        downloadUrl={previewDoc?.downloadUrl}
+        fileType={previewDoc?.fileType}
+        allowDownload={true}
+      />
     </div>
   );
 }

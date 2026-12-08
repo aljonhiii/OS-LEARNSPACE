@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { 
-  Users, Search, Filter, BookOpen, CheckCircle, Mail, 
-  GraduationCap, X, Award, LayoutGrid, List, ArrowUpDown, 
+import {
+  Users, Search, Filter, BookOpen, CheckCircle, Mail, MessageCircle,
+  GraduationCap, X, Award, LayoutGrid, List, ArrowUpDown,
   TrendingUp, UserCheck, ChevronRight
 } from 'lucide-react';
 import { formatPhDate } from '../../utils/dateUtils';
 
-export default function TeacherRoster({ setActivePage }) {
+export default function TeacherRoster({ setActivePage, onMessageUser }) {
   const [enrollments, setEnrollments] = useState([]);
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -532,6 +532,17 @@ export default function TeacherRoster({ setActivePage }) {
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
 
+                  {onMessageUser && (
+                    <button
+                      type="button"
+                      onClick={() => onMessageUser(enr.student_id)}
+                      className="p-2 text-[#0084FF] hover:bg-blue-50 rounded-xl transition-colors cursor-pointer border border-blue-200/70"
+                      title="Message Student in Messenger"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </button>
+                  )}
+
                   <a
                     href={`mailto:${enr.student_email}?subject=${encodeURIComponent(`Academic Update: ${enr.course_title}`)}`}
                     className="p-2 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer border border-slate-200/60"
@@ -780,13 +791,28 @@ export default function TeacherRoster({ setActivePage }) {
             </div>
 
             {/* Modal Bottom Actions */}
-            <div className="pt-2 flex items-center gap-2">
+            <div className="pt-2 flex flex-wrap items-center gap-2">
+              {onMessageUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sid = selectedStudent.student_id;
+                    setSelectedStudent(null);
+                    onMessageUser(sid);
+                  }}
+                  className="flex-1 bg-[#0084FF] hover:bg-blue-600 text-white font-semibold py-2.5 px-4 rounded-xl transition-all text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Message in Chat</span>
+                </button>
+              )}
+
               <a
                 href={`mailto:${selectedStudent.student_email}?subject=${encodeURIComponent(`Academic Advisory: ${selectedStudent.course_title}`)}`}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-all text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                className="px-4 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl transition-all text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Mail className="w-4 h-4" />
-                <span>Send Direct Email</span>
+                <span>Email</span>
               </a>
 
               {setActivePage && (

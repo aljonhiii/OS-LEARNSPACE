@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RealtimeProvider, useRealtime } from './context/RealtimeContext';
 import AppShell from './components/layout/AppShell';
 import Login from './pages/auth/Login';
 import Unauthorized from './pages/auth/Unauthorized';
 import BrandLogo from './components/common/BrandLogo';
-import { Loader2, GraduationCap } from 'lucide-react';
+import CertificateModal from './components/common/CertificateModal';
+import { Loader2 } from 'lucide-react';
 
 // Dashboards
 import TeacherDashboard from './components/dashboard/TeacherDashboard';
@@ -52,11 +54,13 @@ import StudentNotifications from './pages/student/StudentNotifications';
 import StudentAchievements from './pages/student/StudentAchievements';
 import StudentProfile from './pages/student/StudentProfile';
 
-// Shared Drill-Down / Viewer
+// Shared Drill-Down / Viewer & Real-Time Messenger
 import LessonViewer from './pages/LessonViewer';
+import MessagesPage from './pages/shared/MessagesPage';
 
 function MainApp() {
   const { currentUser, loading } = useAuth();
+  const { pendingAchievementQueue, enqueueAchievements, dismissTopAchievement } = useRealtime();
   const role = currentUser?.role;
 
   // Active page state
@@ -66,6 +70,7 @@ function MainApp() {
   const [activeLessonId, setActiveLessonId] = useState(1);
   const [selectedCourseId, setSelectedCourseId] = useState(null);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(null);
+  const [messagePeerId, setMessagePeerId] = useState(null);
 
   // Automatically redirect user to their assigned role dashboard on login or role change
   useEffect(() => {
@@ -120,6 +125,7 @@ function MainApp() {
       return (
         <LessonViewer 
           lessonId={activeLessonId || 1} 
+          onOpenLesson={handleOpenLesson}
           onBack={() => setActivePage(role === 'student' ? 'student-progress' : 'teacher-workspace')}
         />
       );
@@ -170,17 +176,24 @@ function MainApp() {
         case 'student-catalog':
           return <StudentCatalog setActivePage={setActivePage} onOpenCourse={(id) => { setSelectedCourseId(id); setActivePage('student-progress'); }} />;
         case 'student-courses':
-          return <StudentMyCourses setActivePage={setActivePage} onOpenLesson={handleOpenLesson} />;
+          return <StudentMyCourses setActivePage={setActivePage} onOpenLesson={handleOpenLesson} onOpenCourse={(id) => { setSelectedCourseId(id); setActivePage('student-progress'); }} />;
         case 'student-materials':
           return <StudentMaterials setActivePage={setActivePage} />;
         case 'student-assignments':
           return <StudentAssignments setActivePage={setActivePage} />;
         case 'student-quizzes':
-          return <StudentQuizzes setActivePage={setActivePage} />;
+          return <StudentQuizzes setActivePage={setActivePage} onAchievementsUnlocked={enqueueAchievements} />;
+        case 'student-messages':
+          return (
+            <MessagesPage
+              initialPeerId={messagePeerId}
+              onConsumeInitialPeer={() => setMessagePeerId(null)}
+            />
+          );
         case 'student-grades':
           return <StudentGrades setActivePage={setActivePage} />;
         case 'student-progress':
-          return <StudentProgress setActivePage={setActivePage} onOpenLesson={handleOpenLesson} />;
+          return <StudentProgress selectedCourseId={selectedCourseId} setActivePage={setActivePage} onOpenLesson={handleOpenLesson} />;
         case 'student-calendar':
           return <StudentCalendar setActivePage={setActivePage} />;
         case 'student-announcements':
@@ -195,11 +208,15 @@ function MainApp() {
         default:
           return (
             <StudentDashboard 
+              onOpenLesson={handleOpenLesson}
+              onOpenCourse={(id) => { setSelectedCourseId(id); setActivePage('student-progress'); }}
               onNavigate={(tab) => {
                 if (tab === 'lessons') handleOpenLesson(1);
                 else if (tab === 'assignments') setActivePage('student-assignments');
                 else if (tab === 'quizzes') setActivePage('student-quizzes');
                 else if (tab === 'catalog') setActivePage('student-catalog');
+                else if (tab === 'courses') setActivePage('student-courses');
+                else if (tab === 'calendar') setActivePage('student-calendar');
                 else setActivePage(tab);
               }} 
             />
@@ -232,7 +249,22 @@ function MainApp() {
         case 'teacher-materials':
           return <TeacherMaterials setActivePage={setActivePage} />;
         case 'teacher-roster':
-          return <TeacherRoster setActivePage={setActivePage} />;
+          return (
+            <TeacherRoster
+              setActivePage={setActivePage}
+              onMessageUser={(studentId) => {
+                setMessagePeerId(studentId);
+                setActivePage('teacher-messages');
+              }}
+            />
+          );
+        case 'teacher-messages':
+          return (
+            <MessagesPage
+              initialPeerId={messagePeerId}
+              onConsumeInitialPeer={() => setMessagePeerId(null)}
+            />
+          );
         case 'teacher-assignments':
           return (
             <TeacherAssignments 
@@ -272,17 +304,31 @@ function MainApp() {
     return <Unauthorized onBackToDashboard={handleBackToDashboard} />;
   };
 
+  const activeCertificatePopup = pendingAchievementQueue?.[0] || null;
+
   return (
-    <AppShell activePage={activePage} setActivePage={setActivePage}>
-      {renderContent()}
-    </AppShell>
+    <>
+      <AppShell activePage={activePage} setActivePage={setActivePage}>
+        {renderContent()}
+      </AppShell>
+
+      {/* Global Auto-Triggered Achievement Certificate Pop-Up (Fires on any unlocked milestone!) */}
+      <CertificateModal
+        isOpen={Boolean(activeCertificatePopup)}
+        onClose={dismissTopAchievement}
+        achievement={activeCertificatePopup}
+        isNewUnlock={true}
+      />
+    </>
   );
 }
 
 export default function App() {
   return (
     <AuthProvider>
-      <MainApp />
+      <RealtimeProvider>
+        <MainApp />
+      </RealtimeProvider>
     </AuthProvider>
   );
 }

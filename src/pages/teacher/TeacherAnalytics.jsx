@@ -41,14 +41,16 @@ export default function TeacherAnalytics({ setActivePage }) {
     const totalAssignments = reportData.reduce((acc, c) => acc + (parseInt(c.assignment_count, 10) || 0), 0);
     const totalQuizzes = reportData.reduce((acc, c) => acc + (parseInt(c.quiz_count, 10) || 0), 0);
     
-    const assignSum = reportData.reduce((acc, c) => acc + (parseFloat(c.avg_assignment_score) || 90), 0);
-    const quizSum = reportData.reduce((acc, c) => acc + (parseFloat(c.avg_quiz_score) || 85), 0);
+    const gradedAssignCourses = reportData.filter((c) => c.avg_assignment_score !== null && c.avg_assignment_score !== undefined);
+    const gradedQuizCourses = reportData.filter((c) => c.avg_quiz_score !== null && c.avg_quiz_score !== undefined);
+    const assignSum = gradedAssignCourses.reduce((acc, c) => acc + (parseFloat(c.avg_assignment_score) || 0), 0);
+    const quizSum = gradedQuizCourses.reduce((acc, c) => acc + (parseFloat(c.avg_quiz_score) || 0), 0);
 
     return {
       totalStudents,
       totalMilestones: totalAssignments + totalQuizzes,
-      overallAssignAvg: Math.round(assignSum / reportData.length),
-      overallQuizAvg: Math.round(quizSum / reportData.length)
+      overallAssignAvg: gradedAssignCourses.length > 0 ? Math.round(assignSum / gradedAssignCourses.length) : 0,
+      overallQuizAvg: gradedQuizCourses.length > 0 ? Math.round(quizSum / gradedQuizCourses.length) : 0
     };
   }, [reportData]);
 
@@ -197,8 +199,10 @@ export default function TeacherAnalytics({ setActivePage }) {
       ) : (
         <div className="space-y-6">
           {displayedCourses.map((course) => {
-            const avgAssign = parseFloat(course.avg_assignment_score) || 92.5;
-            const avgQuiz = parseFloat(course.avg_quiz_score) || 88.0;
+            const hasAssignGrades = course.avg_assignment_score !== null && course.avg_assignment_score !== undefined;
+            const hasQuizGrades = course.avg_quiz_score !== null && course.avg_quiz_score !== undefined;
+            const avgAssign = hasAssignGrades ? Math.round(parseFloat(course.avg_assignment_score) * 10) / 10 : 0;
+            const avgQuiz = hasQuizGrades ? Math.round(parseFloat(course.avg_quiz_score) * 10) / 10 : 0;
 
             return (
               <div key={course.id} className="bg-white rounded-3xl border border-slate-100 p-6 sm:p-7 shadow-sm space-y-6 hover:shadow-md transition-all">

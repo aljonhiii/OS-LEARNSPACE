@@ -51,15 +51,40 @@ export function AuthProvider({ children }) {
 
   // Real Database-driven Login
   const login = async (email, password) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
+    let res;
+    try {
+      res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+    } catch {
+      throw new Error('Unable to reach the LearnSpace server. Ensure the backend API is running.');
+    }
 
-    const data = await res.json();
+    const rawText = await res.text();
+    let data = null;
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
+      }
+    }
+
     if (!res.ok) {
+      if (!data) {
+        throw new Error(
+          res.status >= 500
+            ? `Backend API server is unavailable (HTTP ${res.status}). Make sure the Express server is running on port 5000.`
+            : `Sign-in failed (HTTP ${res.status}). Please try again.`
+        );
+      }
       throw new Error(data.error || 'Invalid credentials');
+    }
+
+    if (!data?.token || !data?.user) {
+      throw new Error('Received an unexpected empty response from the authentication server.');
     }
 
     // Persist session
@@ -68,6 +93,25 @@ export function AuthProvider({ children }) {
     setToken(data.token);
     setCurrentUser(data.user);
     return data.user;
+  };
+
+  // Refresh current user session from MariaDB (e.g. after profile edit)
+  const refreshUser = async () => {
+    const savedToken = token || localStorage.getItem('learnspace_token');
+    if (!savedToken) return null;
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${savedToken}` }
+      });
+      if (res.ok) {
+        const userData = await res.json();
+        setCurrentUser(userData);
+        return userData;
+      }
+    } catch (err) {
+      console.error('Failed to refresh user profile:', err);
+    }
+    return null;
   };
 
   // Terminate session and audit trail
@@ -91,7 +135,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ currentUser, token, login, logout, loading }}>
+    <AuthContext.Provider value={{ currentUser, token, login, logout, refreshUser, loading }}>
       {children}
     </AuthContext.Provider>
   );

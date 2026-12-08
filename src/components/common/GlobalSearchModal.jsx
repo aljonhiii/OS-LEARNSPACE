@@ -1,14 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Search, X, BookMarked, FileText, Award, Users, 
-  Settings, LayoutDashboard, ChevronRight, Bell, 
-  MessageSquare, Layers, ShieldAlert, Sparkles
+import {
+  Search, X, BookMarked, FileText, Award, Users,
+  Settings, LayoutDashboard, ChevronRight, Bell,
+  MessageSquare, MessageCircle, Layers, ShieldAlert, Sparkles
 } from 'lucide-react';
 
 export default function GlobalSearchModal({ isOpen, onClose, onNavigate, role = 'teacher' }) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [liveCourses, setLiveCourses] = useState([]);
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const token = localStorage.getItem('learnspace_token');
+    if (!token) return;
+    const url = role === 'student' ? '/api/courses?enrolledOnly=true' : '/api/courses';
+    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => setLiveCourses(Array.isArray(rows) ? rows.slice(0, 8) : []))
+      .catch(() => {});
+  }, [isOpen, role]);
 
   // Search items index tailored to user roles and curricula
   const searchableItems = [
@@ -93,6 +105,26 @@ export default function GlobalSearchModal({ isOpen, onClose, onNavigate, role = 
       icon: Settings,
       keywords: 'config preferences account security'
     },
+    ...(role !== 'admin' ? [
+      {
+        id: role === 'teacher' ? 'teacher-messages' : 'student-messages',
+        title: 'Direct Messages (Messenger)',
+        category: 'Real-Time Chat',
+        description: role === 'teacher' ? 'Message enrolled students in real time' : 'Chat with your course instructors in real time',
+        icon: MessageCircle,
+        keywords: 'messenger chat dm inbox message instructor teacher student realtime'
+      }
+    ] : []),
+    ...(role === 'student' ? [
+      {
+        id: 'student-achievements',
+        title: 'Achievements & Shareable Certificates',
+        category: 'Credentials',
+        description: 'View unlocked milestones, download PNG certificates, and share to socials',
+        icon: Sparkles,
+        keywords: 'badges certificates achievements share linkedin facebook instagram x'
+      }
+    ] : []),
     ...(role === 'admin' ? [
       {
         id: 'admin-audit',
@@ -103,23 +135,15 @@ export default function GlobalSearchModal({ isOpen, onClose, onNavigate, role = 
         keywords: 'security audit logs events'
       }
     ] : []),
-    // Specific Course items
-    {
+    // Live courses from MariaDB
+    ...liveCourses.map((c) => ({
       id: role === 'admin' ? 'admin-courses' : role === 'student' ? 'student-courses' : 'teacher-workspace',
-      title: 'UI/UX Design Systems (UXD-201)',
+      title: `${c.title}${c.course_code ? ` (${c.course_code})` : ''}`,
       category: 'Active Course',
-      description: 'Design tokens, hierarchy, accessibility, and component libraries',
+      description: c.short_description || c.subject || 'Enrolled LearnSpace course',
       icon: BookMarked,
-      keywords: 'design figma ux ui uxd tokens'
-    },
-    {
-      id: role === 'admin' ? 'admin-courses' : role === 'student' ? 'student-courses' : 'teacher-workspace',
-      title: 'Fullstack Architecture (DEV-301)',
-      category: 'Active Course',
-      description: 'React, Express, MariaDB, and relational schema workflows',
-      icon: BookMarked,
-      keywords: 'react backend express dev node database'
-    }
+      keywords: `${c.title || ''} ${c.course_code || ''} ${c.subject || ''} ${c.section_name || ''}`
+    }))
   ];
 
   // Filter items matching query

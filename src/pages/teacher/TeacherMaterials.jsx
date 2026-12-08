@@ -1,1237 +1,896 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { 
-  Folder, FolderOpen, FolderGit2, Plus, Trash2, ExternalLink, 
-  FileText, Video, Link as LinkIcon, Download, Search, CheckCircle, 
-  X, Eye, Filter, ArrowUpDown, Clock, FileCode, Edit3, Sparkles
+import {
+  Folder, FolderOpen, Plus, Trash2, FileText, Presentation, Link as LinkIcon,
+  Download, Search, CheckCircle, X, Eye, EyeOff, Upload, Edit3, AlertCircle,
+  Lock, Unlock, ChevronDown, ChevronRight, FileCode
 } from 'lucide-react';
 import { formatPhDate } from '../../utils/dateUtils';
+import PdfPreviewModal, { withAuthToken } from '../../components/common/PdfPreviewModal';
 
-// Helper for human-readable file sizes
-function formatFileSize(sizeInKb) {
-  if (!sizeInKb || sizeInKb === 0) return '1.2 MB';
-  if (sizeInKb >= 1024) {
-    return `${(sizeInKb / 1024).toFixed(1)} MB`;
-  }
-  return `${Math.round(sizeInKb)} KB`;
+function formatKb(kb) {
+  if (!kb) return '—';
+  return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
 }
 
-// Helper for type metadata (icons, colors, badges)
-function getDocTypeMeta(type) {
-  switch (type?.toLowerCase()) {
-    case 'pdf':
-      return {
-        icon: FileText,
-        color: 'text-rose-600',
-        bg: 'bg-rose-50',
-        border: 'border-rose-200/60',
-        badge: 'bg-rose-50 text-rose-700 border-rose-200/60',
-        label: 'PDF'
-      };
-    case 'doc':
-    case 'docx':
-    case 'text':
-      return {
-        icon: FileText,
-        color: 'text-blue-600',
-        bg: 'bg-blue-50',
-        border: 'border-blue-200/60',
-        badge: 'bg-blue-50 text-blue-700 border-blue-200/60',
-        label: 'DOC'
-      };
-    case 'video':
-      return {
-        icon: Video,
-        color: 'text-indigo-600',
-        bg: 'bg-indigo-50',
-        border: 'border-indigo-200/60',
-        badge: 'bg-indigo-50 text-indigo-700 border-indigo-200/60',
-        label: 'VIDEO'
-      };
-    case 'code':
-      return {
-        icon: FileCode,
-        color: 'text-emerald-600',
-        bg: 'bg-emerald-50',
-        border: 'border-emerald-200/60',
-        badge: 'bg-emerald-50 text-emerald-700 border-emerald-200/60',
-        label: 'CODE'
-      };
-    case 'link':
-    default:
-      return {
-        icon: LinkIcon,
-        color: 'text-amber-600',
-        bg: 'bg-amber-50',
-        border: 'border-amber-200/60',
-        badge: 'bg-amber-50 text-amber-700 border-amber-200/60',
-        label: 'LINK'
-      };
-  }
+function getTypeBadge(type) {
+  const t = String(type || 'pdf').toLowerCase();
+  if (t === 'pdf') return { icon: FileText, label: 'PDF', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
+  if (t === 'pptx' || t === 'ppt') return { icon: Presentation, label: 'PPTX', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+  if (t === 'code') return { icon: FileCode, label: 'CODE', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  if (t === 'link') return { icon: LinkIcon, label: 'LINK', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
+  return { icon: FileText, label: t.toUpperCase(), cls: 'bg-slate-100 text-slate-700 border-slate-200' };
 }
-
-// Preset color themes for course folder cards
-const FOLDER_THEMES = [
-  { iconBg: 'bg-blue-50 text-blue-600', border: 'border-blue-100', activeRing: 'ring-blue-500' },
-  { iconBg: 'bg-teal-50 text-teal-600', border: 'border-teal-100', activeRing: 'ring-teal-500' },
-  { iconBg: 'bg-amber-50 text-amber-600', border: 'border-amber-100', activeRing: 'ring-amber-500' },
-  { iconBg: 'bg-indigo-50 text-indigo-600', border: 'border-indigo-100', activeRing: 'ring-indigo-500' },
-  { iconBg: 'bg-purple-50 text-purple-600', border: 'border-purple-100', activeRing: 'ring-purple-500' },
-  { iconBg: 'bg-emerald-50 text-emerald-600', border: 'border-emerald-100', activeRing: 'ring-emerald-500' }
-];
-
-// Rapid Document Presets for Faculty
-const DOCUMENT_PRESETS = [
-  {
-    id: 'architecture-pdf',
-    badge: 'Curriculum Guide',
-    title: 'Architectural Blueprint & Design Guidelines v2.0',
-    fileType: 'pdf',
-    fileSizeKb: 2450,
-    externalUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-    description: 'Core institutional architectural blueprint and curriculum design standards.'
-  },
-  {
-    id: 'tokens-spec',
-    badge: 'Design Tokens',
-    title: 'Design System Tokens & Semantic Variable Catalog',
-    fileType: 'code',
-    fileSizeKb: 512,
-    externalUrl: 'https://github.com/learnspace/design-system-tokens',
-    description: 'Machine-readable JSON schema defining color scales, typography ramps, and spacing tokens.'
-  },
-  {
-    id: 'sql-ddl',
-    badge: 'Database Schema',
-    title: 'MariaDB Production DDL Schema & Data Dictionary',
-    fileType: 'code',
-    fileSizeKb: 1200,
-    externalUrl: 'https://raw.githubusercontent.com/learnspace/database/main/schema.sql',
-    description: 'Relational table definitions, indexing strategies, and constraint declarations.'
-  },
-  {
-    id: 'lecture-video',
-    badge: 'Lecture Stream',
-    title: 'Recorded Masterclass: Component Architecture & State Management',
-    fileType: 'video',
-    fileSizeKb: 15360,
-    externalUrl: 'https://learnspace.edu/media/masterclass-session-1.mp4',
-    description: 'Video recording covering component design patterns and reactive rendering performance.'
-  }
-];
 
 export default function TeacherMaterials() {
   const [courses, setCourses] = useState([]);
+  const [courseStructures, setCourseStructures] = useState({}); // { [courseId]: { modules: [...] } }
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
-  
-  // Filter & Search & Sort states
-  const [selectedCourseFilter, setSelectedCourseFilter] = useState(''); // '' means All Courses
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
+
+  const [selectedCourseId, setSelectedCourseId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('latest');
+  const [viewMode, setViewMode] = useState('tree'); // 'tree' | 'table'
+  const [collapsedNodes, setCollapsedNodes] = useState({});
 
-  // Modals
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalTab, setModalTab] = useState('builder'); // 'builder' | 'preview'
-  const [previewDoc, setPreviewDoc] = useState(null);
-
-  // New Document Form State
+  // Upload Modal (Single or Multiple Files + Pre-upload PDF Preview)
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [targetCourseId, setTargetCourseId] = useState('');
+  const [targetModuleId, setTargetModuleId] = useState('');
+  const [targetLessonId, setTargetLessonId] = useState('');
+  const [uploadFiles, setUploadFiles] = useState([]);
+  const [preUploadPreviewUrl, setPreUploadPreviewUrl] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [fileType, setFileType] = useState('pdf');
   const [externalUrl, setExternalUrl] = useState('');
-  const [fileSizeKb, setFileSizeKb] = useState(2048);
+  const [isVisible, setIsVisible] = useState(true);
+  const [allowDownload, setAllowDownload] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState(null);
 
-  // Fetch Materials
-  const loadMaterials = useCallback(async () => {
+  // Edit / Rename / Replace Material Modal
+  const [editDoc, setEditDoc] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editModuleId, setEditModuleId] = useState('');
+  const [editLessonId, setEditLessonId] = useState('');
+  const [editReplaceFile, setEditReplaceFile] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Preview Modal
+  const [previewDoc, setPreviewDoc] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const showToast = (type, text) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const loadAll = useCallback(async () => {
     try {
       const token = localStorage.getItem('learnspace_token');
-      const res = await fetch('/api/materials', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (res.ok) {
-        const data = await res.json();
-        setMaterials(data);
+      const [cRes, mRes] = await Promise.all([
+        fetch('/api/courses', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/materials', { headers: { Authorization: `Bearer ${token}` } })
+      ]);
+      const cList = cRes.ok ? await cRes.json() : [];
+      const mList = mRes.ok ? await mRes.json() : [];
+      setCourses(cList);
+      setMaterials(mList);
+
+      if (cList.length > 0) {
+        setTargetCourseId((prev) => prev || String(cList[0].id));
+        // Load course module/lesson hierarchy in parallel
+        const detailResponses = await Promise.all(
+          cList.map((c) => fetch(`/api/courses/${c.id}`, { headers: { Authorization: `Bearer ${token}` } }))
+        );
+        const structMap = {};
+        for (let i = 0; i < cList.length; i++) {
+          if (detailResponses[i].ok) {
+            structMap[String(cList[i].id)] = await detailResponses[i].json();
+          }
+        }
+        setCourseStructures(structMap);
       }
     } catch (err) {
-      console.error('Failed to load materials:', err);
+      console.error(err);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Initial Data Load
   useEffect(() => {
-    let isMounted = true;
-    async function initData() {
-      try {
-        const token = localStorage.getItem('learnspace_token');
-        const [cRes, mRes] = await Promise.all([
-          fetch('/api/courses', { headers: { 'Authorization': `Bearer ${token}` } }),
-          fetch('/api/materials', { headers: { 'Authorization': `Bearer ${token}` } })
-        ]);
+    loadAll();
+  }, [loadAll]);
 
-        if (!isMounted) return;
-
-        if (cRes.ok) {
-          const cData = await cRes.json();
-          setCourses(cData);
-          if (cData.length > 0) {
-            setTargetCourseId((prev) => prev || cData[0].id);
-          }
-        }
-
-        if (mRes.ok) {
-          const mData = await mRes.json();
-          setMaterials(mData);
-        }
-      } catch (err) {
-        console.error('Failed to load initial data:', err);
-      } finally {
-        if (isMounted) setLoading(false);
+  useEffect(() => {
+    return () => {
+      if (preUploadPreviewUrl && preUploadPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(preUploadPreviewUrl);
       }
+    };
+  }, [preUploadPreviewUrl]);
+
+  const targetModules = useMemo(
+    () => courseStructures[String(targetCourseId)]?.modules || [],
+    [courseStructures, targetCourseId]
+  );
+
+  const targetLessons = useMemo(() => {
+    const mod = targetModules.find((m) => String(m.id) === String(targetModuleId));
+    return mod?.lessons || [];
+  }, [targetModules, targetModuleId]);
+
+  const editModules = useMemo(
+    () => (editDoc ? courseStructures[String(editDoc.course_id)]?.modules || [] : []),
+    [courseStructures, editDoc]
+  );
+  const editLessons = useMemo(() => {
+    const mod = editModules.find((m) => String(m.id) === String(editModuleId));
+    return mod?.lessons || [];
+  }, [editModules, editModuleId]);
+
+  const handleSelectUploadFiles = (e) => {
+    const files = Array.from(e.target.files || []);
+    setUploadFiles(files);
+    const firstPdf = files.find((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+    if (firstPdf) {
+      setPreUploadPreviewUrl(URL.createObjectURL(firstPdf));
+    } else {
+      setPreUploadPreviewUrl('');
     }
+    if (files.length === 1 && !title) {
+      setTitle(files[0].name.replace(/\.[^.]+$/, ''));
+    }
+  };
 
-    initData();
-    return () => { isMounted = false; };
-  }, []);
-
-  // Handle Add Material
-  const handleAddMaterial = async (e) => {
+  const handleUploadMaterials = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !targetCourseId) {
-      alert('Course and title are required');
+    if (!targetCourseId) {
+      showToast('error', 'Select a target course.');
+      return;
+    }
+    if (uploadFiles.length === 0 && !title.trim()) {
+      showToast('error', 'Upload one or more files, or provide a title and external link.');
       return;
     }
 
     setSubmitting(true);
     try {
       const token = localStorage.getItem('learnspace_token');
+      const formData = new FormData();
+      formData.append('course_id', targetCourseId);
+      if (targetModuleId) formData.append('module_id', targetModuleId);
+      if (targetLessonId) formData.append('lesson_id', targetLessonId);
+      if (title.trim()) formData.append('title', title.trim());
+      formData.append('description', description.trim());
+      if (externalUrl.trim()) formData.append('external_url', externalUrl.trim());
+      formData.append('is_visible', String(isVisible));
+      formData.append('allow_download', String(allowDownload));
+      uploadFiles.forEach((f) => formData.append('files', f));
+
       const res = await fetch('/api/materials', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          course_id: targetCourseId,
-          title: title.trim(),
-          description: description.trim(),
-          file_type: fileType,
-          file_size: parseInt(fileSizeKb, 10) || 2048,
-          external_url: externalUrl.trim() || 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf'
-        })
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData
       });
-
+      const data = await res.json();
       if (res.ok) {
-        setMessage({ type: 'success', text: 'Document uploaded and added to course folder!' });
-        setTimeout(() => setMessage(null), 3500);
-        setModalOpen(false);
+        showToast('success', data.message || 'Learning materials uploaded.');
+        setUploadModalOpen(false);
+        setUploadFiles([]);
+        setPreUploadPreviewUrl('');
         setTitle('');
         setDescription('');
         setExternalUrl('');
-        setFileSizeKb(2048);
-        loadMaterials();
+        loadAll();
       } else {
-        const errData = await res.json();
-        alert(errData.error || 'Failed to add document');
+        showToast('error', data.error || 'Upload failed.');
       }
     } catch (err) {
       console.error(err);
-      alert('Network error while adding document');
+      showToast('error', 'Network error while uploading.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Handle Delete Material
-  const handleDelete = async (id, docTitle) => {
-    if (!confirm(`Are you sure you want to remove "${docTitle}"?`)) return;
+  const handleToggleFlag = async (doc, field) => {
     try {
       const token = localStorage.getItem('learnspace_token');
-      const res = await fetch(`/api/materials/${id}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
+      const res = await fetch(`/api/materials/${doc.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ [field]: !doc[field] })
       });
       if (res.ok) {
-        setMessage({ type: 'success', text: 'Document removed from library.' });
-        setTimeout(() => setMessage(null), 3000);
-        if (previewDoc?.id === id) setPreviewDoc(null);
-        loadMaterials();
+        showToast(
+          'success',
+          field === 'is_visible'
+            ? (!doc.is_visible ? 'Material is now visible to students.' : 'Material hidden from students.')
+            : (!doc.allow_download ? 'Student downloading enabled.' : 'Restricted to view-only preview.')
+        );
+        loadAll();
       }
     } catch (err) {
       console.error(err);
     }
   };
 
-  // Compute Folder Metrics (Count and Storage size per course)
-  const folderMetrics = useMemo(() => {
-    const metrics = {};
-    materials.forEach((m) => {
-      const cId = String(m.course_id);
-      if (!metrics[cId]) {
-        metrics[cId] = { count: 0, totalKb: 0 };
+  const openEditModal = (doc) => {
+    setEditDoc(doc);
+    setEditTitle(doc.title || '');
+    setEditDesc(doc.description || '');
+    setEditModuleId(doc.module_id ? String(doc.module_id) : '');
+    setEditLessonId(doc.lesson_id ? String(doc.lesson_id) : '');
+    setEditReplaceFile(null);
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editDoc || !editTitle.trim()) return;
+    setSavingEdit(true);
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const formData = new FormData();
+      formData.append('title', editTitle.trim());
+      formData.append('description', editDesc.trim());
+      formData.append('module_id', editModuleId || '');
+      formData.append('lesson_id', editLessonId || '');
+      if (editReplaceFile) formData.append('file', editReplaceFile);
+
+      const res = await fetch(`/api/materials/${editDoc.id}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast('success', 'Learning material updated.');
+        setEditDoc(null);
+        loadAll();
+      } else {
+        showToast('error', data.error || 'Could not update material.');
       }
-      metrics[cId].count += 1;
-      metrics[cId].totalKb += (m.file_size || 1024);
-    });
-    return metrics;
-  }, [materials]);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
-  // Filtered & Sorted Materials
+  const handleDelete = async (doc) => {
+    if (!confirm(`Delete "${doc.title}"?`)) return;
+    try {
+      const token = localStorage.getItem('learnspace_token');
+      const res = await fetch(`/api/materials/${doc.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        showToast('success', 'Material deleted.');
+        loadAll();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const filteredMaterials = useMemo(() => {
-    let result = materials.filter((m) => {
-      const matchesCourse = !selectedCourseFilter || String(m.course_id) === String(selectedCourseFilter);
-      const matchesType = selectedTypeFilter === 'all' || (m.file_type || 'pdf').toLowerCase() === selectedTypeFilter.toLowerCase();
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch = !q || 
-        m.title.toLowerCase().includes(q) || 
-        (m.description && m.description.toLowerCase().includes(q)) ||
-        (m.course_title && m.course_title.toLowerCase().includes(q)) ||
-        (m.uploader_name && m.uploader_name.toLowerCase().includes(q));
-
-      return matchesCourse && matchesType && matchesSearch;
+    const q = searchQuery.toLowerCase().trim();
+    return materials.filter((m) => {
+      if (selectedCourseId && String(m.course_id) !== String(selectedCourseId)) return false;
+      if (!q) return true;
+      return (
+        m.title.toLowerCase().includes(q) ||
+        (m.original_filename && m.original_filename.toLowerCase().includes(q)) ||
+        (m.module_title && m.module_title.toLowerCase().includes(q)) ||
+        (m.lesson_title && m.lesson_title.toLowerCase().includes(q))
+      );
     });
+  }, [materials, selectedCourseId, searchQuery]);
 
-    // Sort logic
-    result.sort((a, b) => {
-      if (sortBy === 'latest') return new Date(b.created_at) - new Date(a.created_at);
-      if (sortBy === 'oldest') return new Date(a.created_at) - new Date(b.created_at);
-      if (sortBy === 'name-asc') return a.title.localeCompare(b.title);
-      if (sortBy === 'name-desc') return b.title.localeCompare(a.title);
-      if (sortBy === 'size-desc') return (b.file_size || 0) - (a.file_size || 0);
-      return 0;
+  // Build hierarchical tree: Course -> Module -> Lesson -> Files[]
+  const treeCourses = useMemo(() => {
+    const activeCourses = selectedCourseId
+      ? courses.filter((c) => String(c.id) === String(selectedCourseId))
+      : courses;
+
+    return activeCourses.map((course) => {
+      const courseMats = filteredMaterials.filter((m) => String(m.course_id) === String(course.id));
+      const mods = courseStructures[String(course.id)]?.modules || [];
+
+      const moduleNodes = mods.map((mod) => {
+        const modLessons = (mod.lessons || []).map((les) => ({
+          ...les,
+          files: courseMats.filter((m) => String(m.lesson_id) === String(les.id))
+        }));
+        const moduleLevelFiles = courseMats.filter(
+          (m) => String(m.module_id) === String(mod.id) && !m.lesson_id
+        );
+        return {
+          ...mod,
+          lessons: modLessons,
+          moduleLevelFiles
+        };
+      });
+
+      const generalFiles = courseMats.filter((m) => !m.module_id && !m.lesson_id);
+
+      return {
+        ...course,
+        totalFiles: courseMats.length,
+        modules: moduleNodes,
+        generalFiles
+      };
     });
+  }, [courses, courseStructures, filteredMaterials, selectedCourseId]);
 
-    return result;
-  }, [materials, selectedCourseFilter, selectedTypeFilter, searchQuery, sortBy]);
+  const toggleNode = (key) => {
+    setCollapsedNodes((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
-  // Recent Documents (top 4 latest items from overall library)
-  const recentDocuments = useMemo(() => {
-    return [...materials]
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      .slice(0, 4);
-  }, [materials]);
+  const renderMaterialRow = (doc) => {
+    const badge = getTypeBadge(doc.file_type);
+    const Icon = badge.icon;
+
+    return (
+      <div
+        key={doc.id}
+        className="px-3.5 py-2.5 bg-white hover:bg-slate-50/80 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={`p-2 rounded-lg border shrink-0 ${badge.cls}`}>
+            <Icon className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(doc)}
+                className="font-semibold text-slate-900 hover:text-blue-600 truncate cursor-pointer text-left"
+              >
+                {doc.title}
+              </button>
+              <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${badge.cls}`}>
+                {badge.label}
+              </span>
+              {!doc.is_visible && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  Hidden
+                </span>
+              )}
+              {!doc.allow_download && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-100 text-slate-600">
+                  No Download
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-400 truncate">
+              {doc.original_filename || doc.external_url || 'Resource'} • {formatKb(doc.file_size)} • {formatPhDate(doc.created_at)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+          <button
+            type="button"
+            onClick={() => setPreviewDoc(doc)}
+            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+            title="Preview document"
+            aria-label={`Preview ${doc.title}`}
+          >
+            <Eye className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleFlag(doc, 'is_visible')}
+            className={`p-1.5 rounded-lg cursor-pointer ${doc.is_visible ? 'text-emerald-600 hover:bg-emerald-50' : 'text-amber-600 hover:bg-amber-50'}`}
+            title={doc.is_visible ? 'Visible to students (click to hide)' : 'Hidden from students (click to publish)'}
+            aria-label="Toggle student visibility"
+          >
+            {doc.is_visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleFlag(doc, 'allow_download')}
+            className={`p-1.5 rounded-lg cursor-pointer ${doc.allow_download ? 'text-slate-500 hover:bg-slate-100' : 'text-rose-600 hover:bg-rose-50'}`}
+            title={doc.allow_download ? 'Downloading allowed (click to restrict)' : 'Preview only (click to allow download)'}
+            aria-label="Toggle download permission"
+          >
+            {doc.allow_download ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => openEditModal(doc)}
+            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+            title="Rename, move, or replace file"
+            aria-label={`Edit ${doc.title}`}
+          >
+            <Edit3 className="w-4 h-4" />
+          </button>
+          {doc.download_url && (
+            <a
+              href={withAuthToken(doc.download_url)}
+              download
+              className="p-1.5 text-slate-500 hover:text-teal-600 hover:bg-teal-50 rounded-lg cursor-pointer"
+              title="Download"
+              aria-label={`Download ${doc.title}`}
+            >
+              <Download className="w-4 h-4" />
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => handleDelete(doc)}
+            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+            title="Delete material"
+            aria-label={`Delete ${doc.title}`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
-
-      {/* =========================================================================
-          A. PAGE HEADER
-      ========================================================================= */}
-      <div className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-100 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-blue-600 bg-blue-50 px-2.5 py-1 rounded-md">
-                Course Repository
-              </span>
-              <span className="text-[11px] text-slate-400 font-medium">
-                - Document Management Module
-              </span>
-            </div>
-            <h1 className="font-heading font-bold text-2xl text-slate-900 mt-2 tracking-tight">
-              Documents
-            </h1>
-            <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-              Manage, upload, and organize course documents, syllabi, lecture notes, datasets, and curriculum reference files.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button 
-              onClick={() => {
-                if (courses.length > 0 && !targetCourseId) {
-                  setTargetCourseId(courses[0].id);
-                }
-                setModalOpen(true);
-              }}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center gap-2 cursor-pointer shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Document</span>
-            </button>
-          </div>
+      {/* Header */}
+      <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-heading font-bold text-xl text-slate-900">Learning Materials</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Centralized file repository organized by Course → Module → Lesson. Upload multiple PDFs or slides, preview before publishing, and control student visibility and download permissions.
+          </p>
         </div>
 
-        {/* Subtle Divider below heading per Section 2.A */}
-        <hr className="mt-5 border-slate-100" />
-
-        {/* Global Alert Notification */}
-        {message && (
-          <div className="mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs flex items-center justify-between animate-in fade-in">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-              <p className="font-medium">{message.text}</p>
-            </div>
-            <button onClick={() => setMessage(null)} className="text-emerald-700 hover:text-emerald-900">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setTargetCourseId(selectedCourseId || (courses[0] ? String(courses[0].id) : ''));
+            setTargetModuleId('');
+            setTargetLessonId('');
+            setUploadFiles([]);
+            setPreUploadPreviewUrl('');
+            setUploadModalOpen(true);
+          }}
+          className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Upload materials</span>
+        </button>
       </div>
 
-      {/* =========================================================================
-          B. ACTION TOOLBAR
-      ========================================================================= */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-        
-        {/* Search Input */}
-        <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input 
-            type="text" 
-            placeholder="Search documents by title, keyword, or author..." 
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`p-3.5 rounded-xl text-xs flex items-center justify-between border ${
+            toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {toast.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle className="w-4 h-4 shrink-0" />}
+            <span className="font-medium">{toast.text}</span>
+          </div>
+          <button type="button" onClick={() => setToast(null)} className="cursor-pointer" aria-label="Dismiss">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Toolbar */}
+      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Search by file name, title, module, or lesson…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800"
+            className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
           />
-          {searchQuery && (
-            <button 
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
 
-        {/* Controls: Filters & Sort By */}
         <div className="flex flex-wrap items-center gap-2.5">
-          
-          {/* Course Folder Filter */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <Filter className="w-3.5 h-3.5 text-slate-400" />
-            <span className="text-[11px] font-semibold text-slate-500">Folder:</span>
-            <select 
-              value={selectedCourseFilter}
-              onChange={(e) => setSelectedCourseFilter(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="">All Course Folders</option>
-              {courses.map(c => (
-                <option key={c.id} value={c.id}>{c.course_code ? `${c.course_code} - ${c.title}` : c.title}</option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={selectedCourseId}
+            onChange={(e) => setSelectedCourseId(e.target.value)}
+            className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-800 cursor-pointer"
+          >
+            <option value="">All Courses</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>{c.course_code} — {c.title}</option>
+            ))}
+          </select>
 
-          {/* Type Filter */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <span className="text-[11px] font-semibold text-slate-500">Type:</span>
-            <select 
-              value={selectedTypeFilter}
-              onChange={(e) => setSelectedTypeFilter(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="all">All Formats</option>
-              <option value="pdf">PDF Documents</option>
-              <option value="doc">Word / Documents</option>
-              <option value="video">Video Lectures</option>
-              <option value="code">Code Assets</option>
-              <option value="link">Web References</option>
-            </select>
-          </div>
-
-          {/* Sort By */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-            <span className="text-[11px] font-semibold text-slate-500">Sort By:</span>
-            <select 
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="latest">Latest</option>
-              <option value="oldest">Oldest</option>
-              <option value="name-asc">Name (A-Z)</option>
-              <option value="name-desc">Name (Z-A)</option>
-              <option value="size-desc">Size (Largest)</option>
-            </select>
-          </div>
-
-          {/* Active filter count / reset button */}
-          {(selectedCourseFilter || selectedTypeFilter !== 'all' || searchQuery) && (
+          <div className="flex items-center p-1 bg-slate-100 rounded-xl text-xs font-semibold">
             <button
-              onClick={() => {
-                setSelectedCourseFilter('');
-                setSelectedTypeFilter('all');
-                setSearchQuery('');
-              }}
-              className="text-[11px] text-blue-600 font-semibold hover:underline px-2 py-1 cursor-pointer"
+              type="button"
+              onClick={() => setViewMode('tree')}
+              className={`px-3 py-1 rounded-lg cursor-pointer ${viewMode === 'tree' ? 'bg-white text-blue-700 font-bold shadow-xs' : 'text-slate-600'}`}
             >
-              Reset Filters
+              Folder Tree
             </button>
-          )}
-
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`px-3 py-1 rounded-lg cursor-pointer ${viewMode === 'table' ? 'bg-white text-blue-700 font-bold shadow-xs' : 'text-slate-600'}`}
+            >
+              All Files ({filteredMaterials.length})
+            </button>
+          </div>
         </div>
-
       </div>
 
-      {/* =========================================================================
-          C. FOLDERS SECTION
-      ========================================================================= */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <FolderOpen className="w-4 h-4 text-blue-600" />
-            <h2 className="font-heading font-bold text-sm text-slate-900 tracking-tight">
-              Course Folders
-            </h2>
-            <span className="text-[10px] text-slate-400 font-medium">
-              ({courses.length} folders)
-            </span>
-          </div>
-
-          {selectedCourseFilter && (
-            <button 
-              onClick={() => setSelectedCourseFilter('')}
-              className="text-[11px] text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <span>View all folders</span>
-            </button>
-          )}
+      {/* Main Content: Hierarchical Course -> Module -> Lesson Tree OR Flat List */}
+      {loading ? (
+        <div className="bg-white rounded-2xl p-12 text-center text-xs text-slate-400 border border-slate-200/80">
+          <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+          Loading learning materials…
         </div>
-
-        {/* Folders Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
-          {courses.map((course, idx) => {
-            const isSelected = String(selectedCourseFilter) === String(course.id);
-            const theme = FOLDER_THEMES[idx % FOLDER_THEMES.length];
-            const metrics = folderMetrics[String(course.id)] || { count: 0, totalKb: 0 };
-
+      ) : viewMode === 'tree' ? (
+        <div className="space-y-4">
+          {treeCourses.map((course) => {
+            const cKey = `c-${course.id}`;
+            const isCourseCollapsed = collapsedNodes[cKey];
             return (
-              <div 
-                key={course.id}
-                onClick={() => {
-                  // Toggle folder filter
-                  setSelectedCourseFilter(isSelected ? '' : String(course.id));
-                }}
-                className={`
-                  bg-white rounded-2xl p-4 border transition-all cursor-pointer relative group
-                  hover:-translate-y-0.5 hover:shadow-md
-                  ${isSelected 
-                    ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 shadow-xs' 
-                    : 'border-slate-100 hover:border-slate-200 shadow-xs'}
-                `}
-              >
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div className={`p-2.5 rounded-xl ${theme.iconBg} transition-transform group-hover:scale-105`}>
-                    <Folder className="w-5 h-5" />
+              <div key={course.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => toggleNode(cKey)}
+                  className="w-full px-5 py-4 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-100/60"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {isCourseCollapsed ? <ChevronRight className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+                    <FolderOpen className="w-5 h-5 text-blue-600 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="font-heading font-bold text-sm text-slate-900 block truncate">
+                        {course.course_code} — {course.title}
+                      </span>
+                    </div>
                   </div>
-                  
-                  {isSelected && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">
-                      Active
-                    </span>
-                  )}
-                </div>
+                  <span className="text-xs font-mono font-semibold text-slate-500 shrink-0">
+                    {course.totalFiles} file{course.totalFiles === 1 ? '' : 's'}
+                  </span>
+                </button>
 
-                <h3 className="font-heading font-bold text-xs text-slate-800 line-clamp-1 group-hover:text-blue-600 transition-colors">
-                  {course.title}
-                </h3>
-                
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 pt-2 border-t border-slate-50">
-                  <span className="font-medium text-slate-500">
-                    {metrics.count} {metrics.count === 1 ? 'file' : 'files'}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {formatFileSize(metrics.totalKb)}
-                  </span>
-                </div>
+                {!isCourseCollapsed && (
+                  <div className="p-4 space-y-3">
+                    {/* Modules */}
+                    {course.modules.map((mod, mIdx) => {
+                      const mKey = `m-${mod.id}`;
+                      const isModCollapsed = collapsedNodes[mKey];
+                      return (
+                        <div key={mod.id} className="border border-slate-200/80 rounded-xl overflow-hidden bg-slate-50/40">
+                          <div className="px-4 py-2.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleNode(mKey)}
+                              className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer"
+                            >
+                              {isModCollapsed ? <ChevronRight className="w-3.5 h-3.5 text-slate-400" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
+                              <Folder className="w-4 h-4 text-teal-600" />
+                              <span>Module {mIdx + 1}: {mod.title}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTargetCourseId(String(course.id));
+                                setTargetModuleId(String(mod.id));
+                                setTargetLessonId('');
+                                setUploadFiles([]);
+                                setPreUploadPreviewUrl('');
+                                setUploadModalOpen(true);
+                              }}
+                              className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                            >
+                              + Upload here
+                            </button>
+                          </div>
+
+                          {!isModCollapsed && (
+                            <div className="p-3 space-y-3">
+                              {mod.moduleLevelFiles.length > 0 && (
+                                <div className="space-y-2">
+                                  {mod.moduleLevelFiles.map(renderMaterialRow)}
+                                </div>
+                              )}
+
+                              {/* Lessons inside module */}
+                              {mod.lessons.map((les, lIdx) => (
+                                <div key={les.id} className="pl-3 border-l-2 border-slate-200 space-y-2">
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                                      <Folder className="w-3.5 h-3.5 text-amber-500" />
+                                      Lesson {lIdx + 1}: {les.title}
+                                      <span className="text-[10px] font-mono text-slate-400">({les.files.length})</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setTargetCourseId(String(course.id));
+                                        setTargetModuleId(String(mod.id));
+                                        setTargetLessonId(String(les.id));
+                                        setUploadFiles([]);
+                                        setPreUploadPreviewUrl('');
+                                        setUploadModalOpen(true);
+                                      }}
+                                      className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
+                                    >
+                                      + Add to lesson
+                                    </button>
+                                  </div>
+                                  {les.files.length === 0 ? (
+                                    <p className="text-[11px] text-slate-400 italic pl-5">No materials attached to this lesson yet.</p>
+                                  ) : (
+                                    <div className="space-y-1.5 pl-2">{les.files.map(renderMaterialRow)}</div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* Course-level uncategorized files */}
+                    {course.generalFiles.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        <span className="text-[11px] font-bold text-slate-500">Course General Resources</span>
+                        {course.generalFiles.map(renderMaterialRow)}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
-      </div>
-
-      {/* =========================================================================
-          D. RECENT DOCUMENTS
-      ========================================================================= */}
-      {recentDocuments.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-slate-500" />
-              <h2 className="font-heading font-bold text-sm text-slate-900 tracking-tight">
-                Recent Documents
-              </h2>
-              <span className="text-[10px] text-slate-400 font-medium">
-                (Latest additions)
-              </span>
+      ) : (
+        <div className="space-y-2">
+          {filteredMaterials.length === 0 ? (
+            <div className="bg-white rounded-2xl p-12 text-center text-slate-500 border border-slate-200/80">
+              No materials match your filters.
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {recentDocuments.map((doc) => {
-              const meta = getDocTypeMeta(doc.file_type);
-              const DocIcon = meta.icon;
-
-              return (
-                <div 
-                  key={doc.id}
-                  onClick={() => setPreviewDoc(doc)}
-                  className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs hover:shadow-md hover:border-slate-200 transition-all cursor-pointer flex flex-col justify-between group"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className={`p-2.5 rounded-xl ${meta.bg} ${meta.color} shrink-0 group-hover:scale-105 transition-transform`}>
-                      <DocIcon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h4 className="font-heading font-bold text-xs text-slate-800 truncate group-hover:text-blue-600 transition-colors" title={doc.title}>
-                        {doc.title}
-                      </h4>
-                      <p className="text-[10px] text-slate-400 truncate mt-0.5">
-                        {doc.course_title || 'General Curriculum'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 mt-3 pt-2.5 border-t border-slate-100">
-                    <span>{formatPhDate(doc.created_at)}</span>
-                    <span className="font-mono font-medium text-slate-500">
-                      {formatFileSize(doc.file_size)}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          ) : (
+            filteredMaterials.map(renderMaterialRow)
+          )}
         </div>
       )}
 
-      {/* =========================================================================
-          E. ALL FILES SECTION (DOCUMENT TABLE)
-      ========================================================================= */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        
-        {/* Table Header Section */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="font-heading font-bold text-sm text-slate-900 tracking-tight">
-              All Files
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Showing {filteredMaterials.length} of {materials.length} total documents
-              {selectedCourseFilter && ' (Filtered by folder)'}
-            </p>
-          </div>
-
-          <div className="text-xs text-slate-500 font-medium">
-            Active view: <span className="font-bold text-slate-800">{sortBy.toUpperCase()}</span>
-          </div>
-        </div>
-
-        {/* Loading State */}
-        {loading ? (
-          <div className="p-12 text-center text-xs text-slate-400">
-            <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
-            Loading document library...
-          </div>
-        ) : filteredMaterials.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
-            <FolderGit2 className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-700">No documents found</p>
-            <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-              No files match your current filters or search query. Try clearing the filters or upload a new document.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4 sm:px-6">Document Name</th>
-                  <th className="py-3 px-4">Folder / Course</th>
-                  <th className="py-3 px-4">Uploaded By</th>
-                  <th className="py-3 px-4">Date Added</th>
-                  <th className="py-3 px-4 text-right">Size</th>
-                  <th className="py-3 px-4 sm:px-6 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
-                {filteredMaterials.map((doc) => {
-                  const meta = getDocTypeMeta(doc.file_type);
-                  const DocIcon = meta.icon;
-
-                  return (
-                    <tr 
-                      key={doc.id}
-                      className="hover:bg-blue-50/30 transition-colors group"
-                    >
-                      {/* Document Name */}
-                      <td className="py-3.5 px-4 sm:px-6">
-                        <div className="flex items-center gap-3">
-                          <div className={`p-2 rounded-xl ${meta.bg} ${meta.color} shrink-0`}>
-                            <DocIcon className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0 max-w-xs sm:max-w-sm">
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => setPreviewDoc(doc)}
-                                className="font-heading font-bold text-xs text-slate-900 group-hover:text-blue-600 transition-colors text-left truncate cursor-pointer hover:underline"
-                              >
-                                {doc.title}
-                              </button>
-                              <span className={`text-[9px] font-mono uppercase font-bold px-1.5 py-0.5 rounded border ${meta.badge}`}>
-                                {meta.label}
-                              </span>
-                            </div>
-                            {doc.description && (
-                              <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                                {doc.description}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Folder / Course */}
-                      <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 text-slate-700 font-medium text-[11px] max-w-[200px] truncate">
-                          <Folder className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span className="truncate">{doc.course_title}</span>
-                        </span>
-                      </td>
-
-                      {/* Uploaded By */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2">
-                          <div className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[9px]">
-                            {doc.uploader_name ? doc.uploader_name.charAt(0) : 'T'}
-                          </div>
-                          <span className="text-xs text-slate-600 font-medium truncate max-w-[140px]">
-                            {doc.uploader_name || 'Faculty Instructor'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Date Added */}
-                      <td className="py-3.5 px-4 text-slate-500 font-medium text-[11px]">
-                        {formatPhDate(doc.created_at)}
-                      </td>
-
-                      {/* Size */}
-                      <td className="py-3.5 px-4 text-right font-mono text-[11px] text-slate-500">
-                        {formatFileSize(doc.file_size)}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 sm:px-6 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          
-                          {/* Quick Interactive Preview */}
-                          <button
-                            onClick={() => setPreviewDoc(doc)}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                            title="Interactive Document Preview"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-
-                          {/* Open / Download */}
-                          <a
-                            href={doc.external_url || '#'}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                            title="Open / Download Source File"
-                          >
-                            <Download className="w-4 h-4" />
-                          </a>
-
-                          {/* Delete */}
-                          <button
-                            onClick={() => handleDelete(doc.id, doc.title)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title="Remove Document"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-      </div>
-
-      {/* =========================================================================
-          INTERACTIVE DOCUMENT PREVIEW MODAL
-      ========================================================================= */}
-      {previewDoc && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl border border-slate-100 flex flex-col max-h-[90vh]">
-            
-            {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className={`p-2.5 rounded-xl ${getDocTypeMeta(previewDoc.file_type).bg} ${getDocTypeMeta(previewDoc.file_type).color}`}>
-                  {React.createElement(getDocTypeMeta(previewDoc.file_type).icon, { className: 'w-5 h-5' })}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-heading font-bold text-sm sm:text-base text-slate-900 truncate">
-                    {previewDoc.title}
-                  </h3>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
-                    <span>{previewDoc.course_title}</span>
-                    <span>•</span>
-                    <span className="font-mono">{formatFileSize(previewDoc.file_size)}</span>
-                    <span>•</span>
-                    <span>Uploaded by {previewDoc.uploader_name || 'Faculty'}</span>
-                  </div>
-                </div>
+      {/* Upload Multiple Materials Modal with Live PDF Preview */}
+      {uploadModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl w-full max-w-4xl shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="font-heading font-bold text-base text-slate-900">Upload Learning Materials</h3>
+                <p className="text-[11px] text-slate-500">
+                  Organize files into Course → Module → Lesson folders and preview PDFs before publishing.
+                </p>
               </div>
-
-              <div className="flex items-center gap-1.5">
-                <a
-                  href={previewDoc.external_url || '#'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-2 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-                  title="Open in new window"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                </a>
-                <button
-                  onClick={() => setPreviewDoc(null)}
-                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+              <button type="button" onClick={() => setUploadModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            {/* Modal Body / Interactive Preview Frame */}
-            <div className="flex-1 bg-slate-900/5 p-4 sm:p-6 overflow-y-auto min-h-[350px] flex flex-col justify-center items-center">
-              {previewDoc.file_type === 'pdf' || (previewDoc.external_url && previewDoc.external_url.endsWith('.pdf')) ? (
-                <div className="w-full h-full min-h-[420px] bg-white rounded-xl shadow-inner border border-slate-200 overflow-hidden flex flex-col">
-                  <div className="bg-slate-100 px-4 py-2 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600 font-medium">
-                    <span className="flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-rose-500" />
-                      Interactive Document Reader
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400">PDF Reader Frame</span>
-                  </div>
-                  <iframe 
-                    src={previewDoc.external_url} 
-                    title={previewDoc.title}
-                    className="w-full flex-1 min-h-[380px] border-none"
-                  />
+            <form onSubmit={handleUploadMaterials} className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Course *</label>
+                  <select
+                    value={targetCourseId}
+                    onChange={(e) => {
+                      setTargetCourseId(e.target.value);
+                      setTargetModuleId('');
+                      setTargetLessonId('');
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    {courses.map((c) => (
+                      <option key={c.id} value={c.id}>{c.course_code} — {c.title}</option>
+                    ))}
+                  </select>
                 </div>
-              ) : (
-                <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-sm max-w-md w-full text-center space-y-4">
-                  <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-                    {React.createElement(getDocTypeMeta(previewDoc.file_type).icon, { className: 'w-7 h-7' })}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Module (Optional)</label>
+                    <select
+                      value={targetModuleId}
+                      onChange={(e) => {
+                        setTargetModuleId(e.target.value);
+                        setTargetLessonId('');
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    >
+                      <option value="">Course General</option>
+                      {targetModules.map((m, idx) => (
+                        <option key={m.id} value={m.id}>M{idx + 1}: {m.title}</option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <h4 className="font-heading font-bold text-base text-slate-900">{previewDoc.title}</h4>
-                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                      {previewDoc.description || 'This course material is hosted online or in the course repository.'}
-                    </p>
-                  </div>
-                  
-                  <div className="pt-2">
-                    <a
-                      href={previewDoc.external_url || '#'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+                    <label className="block font-semibold text-slate-700 mb-1">Lesson (Optional)</label>
+                    <select
+                      value={targetLessonId}
+                      disabled={!targetModuleId}
+                      onChange={(e) => setTargetLessonId(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold disabled:opacity-50"
                     >
-                      <Download className="w-4 h-4" />
-                      <span>Open External Resource</span>
-                    </a>
+                      <option value="">Module Level</option>
+                      {targetLessons.map((l, idx) => (
+                        <option key={l.id} value={l.id}>L{idx + 1}: {l.title}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-100 bg-white flex items-center justify-between text-xs text-slate-500">
-              <span>Date Added: {formatPhDate(previewDoc.created_at)}</span>
-              <button
-                type="button"
-                onClick={() => setPreviewDoc(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl cursor-pointer"
-              >
-                Close Preview
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          INTERACTIVE "NEW DOCUMENT" AUTHORING STUDIO MODAL
-      ========================================================================= */}
-      {modalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl border border-slate-100 flex flex-col max-h-[92vh]">
-            
-            {/* Modal Top Bar */}
-            <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50/70">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-blue-600 text-white rounded-2xl shadow-xs">
-                  <FolderGit2 className="w-5 h-5" />
-                </div>
                 <div>
-                  <h3 className="font-heading font-bold text-lg text-slate-900 leading-tight">
-                    Document Authoring Studio
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Upload learning materials, specify storage sizes, and preview student resource cards
-                  </p>
-                </div>
-              </div>
-
-              {/* Dual-Mode Switcher */}
-              <div className="flex items-center gap-2 self-end sm:self-auto">
-                <div className="flex items-center p-1 bg-slate-200/60 rounded-xl text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('builder')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      modalTab === 'builder' 
-                        ? 'bg-white text-blue-600 shadow-xs font-bold' 
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Builder</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('preview')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      modalTab === 'preview' 
-                        ? 'bg-white text-blue-600 shadow-xs font-bold' 
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Student Card Preview</span>
-                  </button>
-                </div>
-
-                <button 
-                  onClick={() => setModalOpen(false)} 
-                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-
-              {modalTab === 'builder' ? (
-                /* ================= BUILDER VIEW ================= */
-                <form id="document-form" onSubmit={handleAddMaterial} className="space-y-6 text-xs">
-                  
-                  {/* Preset Template Chips */}
-                  <div className="bg-slate-50/80 rounded-2xl p-3.5 border border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                        Quick Document Presets
-                      </span>
-                      <span className="text-[10px] text-slate-400">Click to autofill resource details and format</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {DOCUMENT_PRESETS.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setTitle(p.title);
-                            setFileType(p.fileType);
-                            setFileSizeKb(p.fileSizeKb);
-                            setExternalUrl(p.externalUrl);
-                            setDescription(p.description);
-                          }}
-                          className="p-2.5 rounded-xl border border-slate-200/80 bg-white hover:border-blue-300 hover:bg-blue-50/30 text-left transition-all cursor-pointer"
-                        >
-                          <span className="font-bold text-[11px] text-slate-800 block truncate">
-                            {p.badge}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono mt-0.5 block">
-                            {formatFileSize(p.fileSizeKb)} • {p.fileType.toUpperCase()}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Target Folder & Title */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Target Course Folder *
-                        </label>
-                        <select 
-                          value={targetCourseId}
-                          onChange={(e) => setTargetCourseId(e.target.value)}
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-semibold text-slate-800"
-                          required
-                        >
-                          {courses.map(c => (
-                            <option key={c.id} value={c.id}>
-                              {c.course_code ? `${c.course_code} - ${c.title}` : c.title}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Document Title *
-                        </label>
-                        <input 
-                          type="text" 
-                          required 
-                          value={title} 
-                          onChange={(e) => setTitle(e.target.value)} 
-                          placeholder="e.g. Architectural Blueprint & Design Guidelines v2.0"
-                          className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-semibold text-xs" 
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Document Format Chips */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-3">
-                    <span className="block text-[11px] font-bold text-slate-700">
-                      Document Format / MIME Type
+                  <label className="block font-semibold text-slate-700 mb-1">Select Files (PDF, PPTX, DOCX, TXT, ZIP — multiple allowed)</label>
+                  <label className="flex flex-col items-center justify-center gap-1.5 p-5 border-2 border-dashed border-slate-300 hover:border-blue-400 bg-slate-50 rounded-xl cursor-pointer text-center">
+                    <Upload className="w-5 h-5 text-blue-600" />
+                    <span className="font-semibold text-slate-800">
+                      {uploadFiles.length > 0 ? `${uploadFiles.length} file${uploadFiles.length === 1 ? '' : 's'} selected` : 'Click to browse files'}
                     </span>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      {[
-                        { id: 'pdf', label: 'PDF Document', icon: FileText, color: 'text-rose-600 bg-rose-50' },
-                        { id: 'doc', label: 'Word / Text', icon: FileText, color: 'text-blue-600 bg-blue-50' },
-                        { id: 'video', label: 'Video Lecture', icon: Video, color: 'text-indigo-600 bg-indigo-50' },
-                        { id: 'code', label: 'Code Asset', icon: FileCode, color: 'text-emerald-600 bg-emerald-50' },
-                        { id: 'link', label: 'Web Reference', icon: LinkIcon, color: 'text-amber-600 bg-amber-50' }
-                      ].map((typeItem) => {
-                        const Icon = typeItem.icon;
-                        const isSelected = fileType === typeItem.id;
-                        return (
-                          <button
-                            key={typeItem.id}
-                            type="button"
-                            onClick={() => setFileType(typeItem.id)}
-                            className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
-                              isSelected
-                                ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20 text-blue-900 font-bold'
-                                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            <div className={`p-1.5 rounded-lg ${typeItem.color}`}>
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <span className="text-[11px] text-center">{typeItem.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Approximate Size Shortcuts */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-[11px] text-slate-700">Estimated File Size</span>
-                      <span className="font-mono font-bold text-blue-600 text-xs">
-                        {formatFileSize(fileSizeKb)}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      {[
-                        { label: '512 KB', kb: 512 },
-                        { label: '1.2 MB', kb: 1228 },
-                        { label: '2.4 MB', kb: 2457 },
-                        { label: '5.0 MB', kb: 5120 },
-                        { label: '10 MB', kb: 10240 },
-                        { label: '25 MB', kb: 25600 }
-                      ].map((sz) => (
-                        <button
-                          key={sz.kb}
-                          type="button"
-                          onClick={() => setFileSizeKb(sz.kb)}
-                          className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer ${
-                            parseInt(fileSizeKb, 10) === sz.kb
-                              ? 'bg-blue-600 text-white shadow-xs'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          {sz.label}
-                        </button>
+                    <span className="text-[11px] text-slate-400">Up to 10 files • Max 25 MB each</span>
+                    <input type="file" multiple accept=".pdf,.pptx,.ppt,.docx,.doc,.txt,.md,.csv,.json,.zip" onChange={handleSelectUploadFiles} className="hidden" />
+                  </label>
+                  {uploadFiles.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-[11px] text-slate-600">
+                      {uploadFiles.map((f, i) => (
+                        <li key={i} className="flex items-center justify-between bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+                          <span className="truncate">{f.name}</span>
+                          <span className="font-mono text-slate-400 shrink-0 ml-2">{formatKb(f.size / 1024)}</span>
+                        </li>
                       ))}
-
-                      <div className="flex items-center gap-1.5 ml-auto">
-                        <span className="text-[11px] text-slate-400">Custom KB:</span>
-                        <input 
-                          type="number"
-                          value={fileSizeKb}
-                          onChange={(e) => setFileSizeKb(e.target.value)}
-                          className="w-20 px-2 py-1 text-center font-mono font-bold bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Description */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-2">
-                    <label className="block text-[11px] font-bold text-slate-700">
-                      Summary / Instructions for Students
-                    </label>
-                    <input 
-                      type="text" 
-                      value={description} 
-                      onChange={(e) => setDescription(e.target.value)} 
-                      placeholder="Brief overview of the attached reading, dataset, or template..."
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 text-xs" 
-                    />
-                  </div>
-
-                  {/* URL / Path */}
-                  <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-slate-700">
-                        Document URL or Cloud Storage Path
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setExternalUrl('https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf')}
-                        className="text-[10px] text-blue-600 hover:underline cursor-pointer font-semibold"
-                      >
-                        Use Sample W3C PDF
-                      </button>
-                    </div>
-                    <input 
-                      type="url" 
-                      value={externalUrl} 
-                      onChange={(e) => setExternalUrl(e.target.value)} 
-                      placeholder="https://example.com/syllabus.pdf"
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-[11px] text-slate-800" 
-                    />
-                  </div>
-
-                </form>
-              ) : (
-                /* ================= LIVE STUDENT CARD PREVIEW ================= */
-                <div className="space-y-5 animate-in fade-in">
-                  
-                  {/* Top Notice */}
-                  <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-3.5 flex items-center justify-between text-xs text-blue-800">
-                    <div className="flex items-center gap-2">
-                      <Eye className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span className="font-semibold">Interactive Student Resource Card Preview</span>
-                    </div>
-                    <span className="text-[11px] text-blue-600">Live preview of student repository card</span>
-                  </div>
-
-                  {/* Simulated Card */}
-                  <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-7 max-w-md mx-auto space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className={`p-3 rounded-2xl ${getDocTypeMeta(fileType).bg} ${getDocTypeMeta(fileType).color}`}>
-                        {React.createElement(getDocTypeMeta(fileType).icon, { className: 'w-6 h-6' })}
-                      </div>
-                      <span className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-md border ${getDocTypeMeta(fileType).badge}`}>
-                        {getDocTypeMeta(fileType).label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h4 className="font-heading font-bold text-base text-slate-900 leading-snug">
-                        {title || 'Untitled Learning Resource'}
-                      </h4>
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                        {description || 'Comprehensive resource overview and curriculum study materials.'}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-                      <span className="font-semibold text-slate-700">
-                        {courses.find(c => String(c.id) === String(targetCourseId))?.title || 'Course Folder'}
-                      </span>
-                      <span className="font-mono text-slate-500 font-bold">
-                        {formatFileSize(fileSizeKb)}
-                      </span>
-                    </div>
-
-                    <div className="pt-2">
-                      <button 
-                        type="button"
-                        disabled
-                        className="w-full bg-blue-50 text-blue-600 text-xs font-semibold py-2.5 rounded-xl flex items-center justify-center gap-1.5 opacity-90 cursor-default"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download / Open Asset</span>
-                      </button>
-                    </div>
-                  </div>
-
+                    </ul>
+                  )}
                 </div>
-              )}
 
-            </div>
-
-            {/* Modal Bottom Actions */}
-            <div className="p-4 sm:p-5 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
-              <button 
-                type="button" 
-                onClick={() => setModalOpen(false)} 
-                className="px-4 py-2 text-slate-600 font-semibold hover:bg-slate-100 rounded-xl text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-
-              <div className="flex items-center gap-2">
-                {modalTab === 'builder' ? (
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('preview')}
-                    className="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl text-xs cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Preview Student Card</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setModalTab('builder')}
-                    className="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl text-xs cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Return to Builder</span>
-                  </button>
+                {uploadFiles.length <= 1 && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Display Title</label>
+                    <input
+                      type="text"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g. Week 2 Lecture Notes"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
                 )}
 
-                <button 
-                  type="button"
-                  onClick={() => handleAddMaterial({ preventDefault: () => {} })}
-                  disabled={submitting || !title.trim()} 
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl transition-all shadow-xs disabled:opacity-50 text-xs flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{submitting ? 'Uploading Document...' : 'Upload & Distribute Document'}</span>
-                </button>
-              </div>
-            </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Description (Optional)</label>
+                  <input
+                    type="text"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Brief description of this resource…"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
 
+                {uploadFiles.length === 0 && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Or External Link URL</label>
+                    <input
+                      type="url"
+                      value={externalUrl}
+                      onChange={(e) => setExternalUrl(e.target.value)}
+                      placeholder="https://…"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[11px]"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <label className="flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer">
+                    <span className="font-semibold text-slate-700">Visible to students</span>
+                    <input type="checkbox" checked={isVisible} onChange={(e) => setIsVisible(e.target.checked)} className="accent-teal-600" />
+                  </label>
+                  <label className="flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer">
+                    <span className="font-semibold text-slate-700">Allow download</span>
+                    <input type="checkbox" checked={allowDownload} onChange={(e) => setAllowDownload(e.target.checked)} className="accent-blue-600" />
+                  </label>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button type="button" onClick={() => setUploadModalOpen(false)} className="px-4 py-2 text-slate-600 font-semibold hover:bg-slate-100 rounded-xl cursor-pointer">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={submitting} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-xl cursor-pointer">
+                    {submitting ? 'Uploading…' : 'Upload & Save'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Pre-Upload PDF Preview Pane */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col min-h-[320px]">
+                <div className="px-4 py-2.5 bg-white border-b border-slate-200 font-semibold text-slate-800 flex items-center gap-1.5">
+                  <Eye className="w-4 h-4 text-teal-600" />
+                  <span>Pre-Upload PDF Preview</span>
+                </div>
+                {preUploadPreviewUrl ? (
+                  <iframe src={preUploadPreviewUrl} title="Pre-Upload PDF Preview" className="w-full flex-1 min-h-[300px] border-0 bg-white" />
+                ) : (
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
+                    <FileText className="w-9 h-9 text-slate-300 mb-2" />
+                    <p className="font-semibold text-slate-600">Select a PDF to preview before uploading</p>
+                    <p className="text-[11px] mt-1">Verify document pages before making materials visible to students.</p>
+                  </div>
+                )}
+              </div>
+            </form>
           </div>
         </div>
       )}
 
+      {/* Rename / Move / Replace File Modal */}
+      {editDoc && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-heading font-bold text-base text-slate-900">Edit / Replace Material</h3>
+              <button type="button" onClick={() => setEditDoc(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="p-6 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Material Title *</label>
+                <input type="text" required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Description</label>
+                <input type="text" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Module Folder</label>
+                  <select value={editModuleId} onChange={(e) => { setEditModuleId(e.target.value); setEditLessonId(''); }} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold">
+                    <option value="">Course General</option>
+                    {editModules.map((m, i) => <option key={m.id} value={m.id}>M{i + 1}: {m.title}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Lesson Folder</label>
+                  <select value={editLessonId} disabled={!editModuleId} onChange={(e) => setEditLessonId(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold disabled:opacity-50">
+                    <option value="">Module Level</option>
+                    {editLessons.map((l, i) => <option key={l.id} value={l.id}>L{i + 1}: {l.title}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Replace Stored File (Optional)</label>
+                <input type="file" onChange={(e) => setEditReplaceFile(e.target.files?.[0] || null)} className="w-full text-xs text-slate-600" />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onClick={() => setEditDoc(null)} className="px-4 py-2 text-slate-600 font-semibold hover:bg-slate-100 rounded-xl cursor-pointer">Cancel</button>
+                <button type="submit" disabled={savingEdit} className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2 rounded-xl cursor-pointer">
+                  {savingEdit ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Full-screen Inline Preview Modal */}
+      <PdfPreviewModal
+        isOpen={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.title}
+        subtitle={`${previewDoc?.course_title || ''}${previewDoc?.module_title ? ` / ${previewDoc.module_title}` : ''}${previewDoc?.lesson_title ? ` / ${previewDoc.lesson_title}` : ''}`}
+        previewUrl={previewDoc?.preview_url}
+        downloadUrl={previewDoc?.download_url}
+        fileType={previewDoc?.file_type}
+        allowDownload={true}
+      />
     </div>
   );
 }

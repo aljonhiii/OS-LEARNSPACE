@@ -1,0 +1,57 @@
+{
+  "label": "before",
+  "timestamp": "2026-12-08T14:29:09.294Z",
+  "model": "qwen2.5:1.5b",
+  "extraction": {
+    "timeMs": 167,
+    "rssDeltaMb": 21.6,
+    "peakRssMb": 116.3,
+    "charCount": 4924,
+    "pageCount": 6,
+    "factsPreserved": "12/12",
+    "factsPct": 100,
+    "pageMetadataPreserved": false,
+    "tableStructured": false,
+    "hyphenRepaired": false,
+    "headerNoiseRemaining": 6,
+    "footerNoiseRemaining": 6,
+    "chunksCount": 0,
+    "ocrPagesUsed": 0
+  },
+  "scannedPdfOcr": {
+    "success": false,
+    "timeMs": 4,
+    "acidTermsFound": "0/4",
+    "error": "Could not extract readable text from this PDF. It may be a scanned image without an embedded text layer."
+  },
+  "lessonGeneration": {
+    "validJson": true,
+    "timeMs": 168671,
+    "sectionsCount": 6,
+    "slidesCount": 6,
+    "topicsCoveredOf6": "6/6",
+    "sectionsWithPageRefs": "0/6",
+    "groundingScorePct": 96.4,
+    "error": null
+  },
+  "quizGeneration": {
+    "validJson": true,
+    "timeMs": 59634,
+    "questionsGenerated": 6,
+    "duplicatePairs": 1,
+    "groundedAnswers": "6/6",
+    "groundedAnswerPct": 100,
+    "questionsWithPageRefs": "0/6",
+    "avgGroundingScorePct": 88,
+    "typesPresent": [
+      "multiple_choice",
+      "identification",
+      "true_false"
+    ],
+    "error": null
+  },
+  "resources": {
+    "nodeRssMb": 116.3,
+    "ollamaLoadedRamMb": 1310
+  }
+}

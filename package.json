@@ -8,6 +8,9 @@
     "client": "vite",
     "server": "cd server && node --watch index.js",
     "init-db": "cd server && node scripts/init-db.js",
+    "migrate": "cd server && node scripts/migrate-lms-v2.js && node scripts/migrate-lms-v3.js",
+    "migrate:v2": "cd server && node scripts/migrate-lms-v2.js",
+    "migrate:v3": "cd server && node scripts/migrate-lms-v3.js",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

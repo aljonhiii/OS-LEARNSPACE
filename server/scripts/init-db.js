@@ -1,6 +1,8 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
+import { runLmsV2Migration } from './migrate-lms-v2.js';
+import { runLmsV3Migration } from './migrate-lms-v3.js';
 
 dotenv.config();
 
@@ -454,6 +456,8 @@ export async function initFullDatabase() {
     `);
 
     console.log('✅ MariaDB schema and tables verified!');
+    await runLmsV2Migration({ closePool: false });
+    await runLmsV3Migration(conn);
   } catch (err) {
     console.error('Database verification error:', err);
     throw err;
