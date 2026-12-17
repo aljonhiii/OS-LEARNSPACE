@@ -429,7 +429,7 @@ authorized.
 
 Each course workspace should have organized sections or tabs: -
 Overview. - Modules and lessons. - Learning materials. - Students. -
-Assignments. - Quizzes. - Grades. - Discussions. - Announcements. -
++0lAssignments. - Quizzes. - Grades. - Discussions. - Announcements. -
 Analytics.
 
 The workspace should show the course title, description, status, and
@@ -453,7 +453,7 @@ completion time. - Add a knowledge check, if enabled. - Save as draft. -
 Publish or unpublish a lesson.
 
 **Lesson fields** - Lesson title. - Short description. - Lesson
-body/content. - Module. - Position/order. - Estimated duration. -
+body/content. - Module. - Position/order. - Estimated duration. ---/*/
 Publication status. - Optional completion requirement. - Created and
 updated dates.
 
